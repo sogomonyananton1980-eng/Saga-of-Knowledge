@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Saga of Knowledge — образовательная платформа для последовательного изучения C++ с лекциями, практикой и ежедневными квестами.">
   <title>Saga of Knowledge — изучай C++</title>
+  <link rel="icon" href="data:,">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -52,7 +53,7 @@
           программирование на C++ с нуля: от первых алгоритмов до собственных проектов.
         </p>
         <div class="hero-actions">
-          <a class="button button-primary" href="#lectures" id="hero-start"><span id="hero-start-label">Начать первую лекцию</span><span aria-hidden="true">↗</span></a>
+          <a class="button button-primary continue-learning" href="#program" id="hero-start"><span id="hero-start-label">Начать обучение</span><span aria-hidden="true">↗</span></a>
           <a class="button button-ghost" href="#program">Посмотреть программу <span aria-hidden="true">→</span></a>
         </div>
         <div class="hero-meta">
@@ -85,43 +86,85 @@
     <section class="program-section section-shell" id="program">
       <div class="section-topline">
         <div><p class="eyebrow">02 / УЧЕБНЫЙ МАРШРУТ</p><h2>Твой путь в <span>C++</span></h2></div>
-        <a class="text-link" href="#lectures">К доступным лекциям <span aria-hidden="true">↗</span></a>
+        <a class="button button-ghost continue-learning" href="#lectures">Продолжить обучение <span aria-hidden="true">→</span></a>
       </div>
-      <div class="program-grid">
-        <button class="program-card featured-card tilt-card module-button" data-module="0">
-          <span class="card-index">MODULE 01 — BEGINNER</span><span class="program-icon">&lt;/&gt;</span>
-          <span class="card-title">Основы C++</span><span class="card-description">Познакомься с языком, синтаксисом, переменными и типами данных.</span>
-          <span class="card-bottom"><span>Первые шаги</span><span class="round-arrow">↗</span></span><span class="card-shine"></span>
-        </button>
-        <button class="program-card tilt-card module-button" data-module="1">
-          <span class="card-index">MODULE 02 — FOUNDATION</span><span class="program-icon icon-lilac">⌘</span>
-          <span class="card-title">Управление программой</span><span class="card-description">Условия, циклы и функции. Научись управлять логикой программы.</span>
-          <span class="card-bottom"><span>Алгоритмы</span><span class="round-arrow">↗</span></span><span class="card-shine"></span>
-        </button>
-        <button class="program-card tilt-card module-button" data-module="2">
-          <span class="card-index">MODULE 03 — PRACTICE</span><span class="program-icon icon-silver">◇</span>
-          <span class="card-title">Массивы и структуры</span><span class="card-description">Работай с наборами данных и изучай способы их организации.</span>
-          <span class="card-bottom"><span>Работа с данными</span><span class="round-arrow">↗</span></span><span class="card-shine"></span>
-        </button>
-        <button class="program-card tilt-card module-button" data-module="3">
-          <span class="card-index">MODULE 04 — ADVANCED</span><span class="program-icon icon-blue">✳</span>
-          <span class="card-title">ООП и проекты</span><span class="card-description">Классы, объекты и принципы объектно-ориентированного программирования.</span>
-          <span class="card-bottom"><span>Следующий уровень</span><span class="round-arrow">↗</span></span><span class="card-shine"></span>
-        </button>
-      </div>
-      <p class="section-footnote">В карточках — план тем. Доступные материалы и тесты собраны в разделе лекций.</p>
+      <p class="course-status" id="course-status" role="status">Загружаем программу курса…</p>
+      <button class="button button-ghost" id="course-retry" type="button" hidden>Повторить загрузку</button>
+      <p class="offline-status" id="offline-status" role="status" hidden></p>
+      <nav class="course-outline" id="course-outline" aria-label="Модули и темы курса"></nav>
     </section>
 
-    <section class="lectures-section section-shell" id="lectures">
-      <div class="section-topline">
-        <div><p class="eyebrow">03 / ЛЕКЦИИ И ПРОВЕРКА ЗНАНИЙ</p><h2>Разбирайся в теме.<br><span>Проверяй себя.</span></h2></div>
-        <p class="topline-description">Лекции расположены по порядку конспекта. После каждой — короткий тест на понимание основных идей.</p>
-      </div>
-      <div class="lecture-note"><span class="lecture-note-mark" aria-hidden="true">i</span><p>Читай лекции по порядку. Отмечай изученные микротемы, сдавай тест на 4 из 5 и выполняй практику. Сейчас доступны страницы 1–8 конспекта.</p></div>
-      <div class="lecture-grid" id="lecture-grid"></div>
-      <p class="offline-status" id="offline-status" role="status" hidden></p>
-      <div class="lecture-progress-line"><span id="lecture-progress-fill"></span></div>
-      <p class="lecture-progress-caption" id="lecture-progress-caption">Пройдено лекций: 0 из 3</p>
+    <section class="lectures-section section-shell" id="lectures" hidden>
+      <article class="lesson-panel" aria-labelledby="lesson-title">
+        <header class="lesson-heading">
+          <div class="lesson-meta"><p class="eyebrow" id="lesson-position"></p><span class="lesson-state" id="lesson-state" role="status"></span></div>
+          <h2 id="lesson-title" tabindex="-1"></h2>
+          <nav class="lesson-jumps" aria-label="Разделы урока">
+            <a href="#lesson-theory">Теория</a><a href="#lesson-example">Пример</a>
+            <a href="#lesson-quiz">Тест</a><a href="#lesson-practice">Практика и компилятор</a>
+          </nav>
+          <button class="button button-ghost" id="lesson-saga" type="button" data-saga-open>Помощь Saga</button>
+        </header>
+        <section id="lesson-theory" class="lesson-block" aria-labelledby="theory-title">
+          <h3 id="theory-title">Теория</h3>
+          <div class="lesson-prose" id="lesson-text"></div>
+        </section>
+        <section id="lesson-example" class="lesson-block" aria-labelledby="example-title">
+          <h3 id="example-title">Пример кода</h3>
+          <pre class="lecture-code"><code id="example-code"></code></pre>
+          <details class="practice-cases">
+            <summary>Вход и ожидаемый вывод примера</summary>
+            <div class="practice-case">
+              <span>Ввод</span><pre id="example-stdin"></pre>
+              <span>Ожидаемый вывод</span><pre id="example-stdout"></pre>
+            </div>
+          </details>
+          <div class="lesson-actions">
+            <button class="button button-ghost" id="copy-example" type="button">Скопировать код</button>
+            <button class="button button-ghost" id="run-example" type="button">Запустить пример</button>
+          </div>
+          <p class="form-message" id="copy-message" role="status"></p>
+        </section>
+        <section class="lesson-block" id="lesson-quiz" aria-labelledby="quiz-title">
+          <h3 id="quiz-title">Контрольный тест</h3>
+          <p class="lesson-support" id="quiz-description">Для зачёта нужно ответить правильно на 4 вопроса из 5.</p>
+          <form id="quiz-form" aria-describedby="quiz-description">
+            <div id="quiz-questions"></div>
+            <div class="lesson-actions">
+              <button class="button button-primary" type="submit" id="quiz-submit">Проверить ответы</button>
+              <button class="button button-ghost" type="button" id="quiz-retry" hidden>Пройти тест заново</button>
+            </div>
+          </form>
+          <div class="quiz-result" id="quiz-result" tabindex="-1" hidden></div>
+        </section>
+        <section class="lesson-block" id="lesson-practice" aria-labelledby="practice-title">
+          <h3 id="practice-title">Практика и компилятор C++17</h3>
+          <p class="lesson-prose" id="practice-statement"></p>
+          <details class="practice-cases">
+            <summary id="practice-cases-title">Наборы проверки</summary>
+            <div id="practice-cases"></div>
+          </details>
+          <form id="compiler-form" class="compiler-form">
+            <label for="compiler-code">Решение на C++17</label>
+            <textarea id="compiler-code" rows="10" spellcheck="false" autocapitalize="off" autocomplete="off" maxlength="32768" required></textarea>
+            <label for="compiler-stdin">Входные данные для своего запуска</label>
+            <textarea id="compiler-stdin" rows="2" spellcheck="false" autocomplete="off" maxlength="8192"></textarea>
+            <p class="lesson-support" id="compiler-hint">Для запуска код и входные данные передаются в изолированный сервис компиляции. Для зачёта используются все наборы задания.</p>
+            <div class="lesson-actions">
+              <button class="button button-ghost" type="button" id="compiler-run">Запустить код</button>
+              <button class="button button-primary" type="submit" id="compiler-check">Проверить решение</button>
+            </div>
+          </form>
+          <h4 id="console-title">Консоль</h4>
+          <p id="compiler-status" class="form-message" role="status"></p>
+          <pre id="compiler-console" class="compiler-console" aria-labelledby="console-title" tabindex="0"></pre>
+        </section>
+        <footer class="lesson-navigation">
+          <button class="button button-ghost" type="button" id="lesson-prev">← Предыдущая тема</button>
+          <a class="text-link" href="#program">К оглавлению</a>
+          <button class="button button-ghost" type="button" id="lesson-next">Следующая тема →</button>
+        </footer>
+      </article>
     </section>
 
     <section class="features-section section-shell" id="features">
@@ -130,17 +173,17 @@
       </div>
       <div class="features-grid">
         <a class="feature-card tilt-card" href="#program"><span class="feature-symbol" aria-hidden="true">▤</span><span><strong class="feature-title">Лекции и учебный план</strong><span class="feature-detail">Открой модуль и выбери доступную лекцию.</span></span><span class="feature-decoration decoration-lines" aria-hidden="true"></span></a>
-        <button class="feature-card saga-card tilt-card" type="button" id="quest-open"><span class="feature-symbol" aria-hidden="true">✳</span><span><strong class="feature-title">Ежедневные квесты</strong><span class="feature-detail" id="quest-card-status">Открыть задание дня.</span></span><span class="saga-orb" aria-hidden="true">✳</span></button>
-        <a class="feature-card tilt-card" href="#dashboard"><span class="feature-symbol" aria-hidden="true">◔</span><span><strong class="feature-title">Система прогресса</strong><span class="feature-detail">Посмотри, что уже выполнено.</span></span><span class="mini-progress" aria-hidden="true"><span id="feature-progress"></span></span></a>
+        <button class="feature-card saga-card tilt-card" type="button" id="quest-open" disabled><span class="feature-symbol" aria-hidden="true">✳</span><span><strong class="feature-title">Ежедневные квесты</strong><span class="feature-detail" id="quest-card-status">Открыть задание дня.</span></span><span class="saga-orb" aria-hidden="true">✳</span></button>
+        <button class="feature-card tilt-card" type="button" id="saga-open" data-saga-open disabled><span class="feature-symbol" aria-hidden="true">✧</span><span><strong class="feature-title">Ассистент Saga</strong><span class="feature-detail">Найди объяснение или подсказку по текущей практике.</span></span></button>
       </div>
     </section>
 
     <section class="dashboard-section section-shell" id="dashboard">
       <div class="section-topline"><div><p class="eyebrow">ЛИЧНОЕ ПРОСТРАНСТВО</p><h2>Твой <span>прогресс</span></h2></div></div>
       <div class="dashboard-panel">
-        <div><p class="dashboard-label">ЗАВЕРШЕНО МОДУЛЕЙ</p><strong id="completed-count">0 / 4</strong></div>
-        <div class="dashboard-progress"><div class="progress-track" aria-hidden="true"><span id="dashboard-progress-fill"></span></div><p id="dashboard-progress-text">Прогресс доступных заданий.</p></div>
-        <button class="button button-ghost" id="dashboard-continue">Продолжить обучение →</button>
+        <div><p class="dashboard-label">ЗАВЕРШЕНО МОДУЛЕЙ</p><strong id="completed-count">—</strong></div>
+        <div class="dashboard-progress"><div class="progress-track" aria-hidden="true"><span id="dashboard-progress-fill"></span></div><p id="dashboard-progress-text">Загружаем прогресс курса…</p></div>
+        <a class="button button-ghost continue-learning" id="dashboard-continue" href="#program">Продолжить обучение →</a>
       </div>
       <dl class="progress-details" id="progress-details"></dl>
     </section>
@@ -183,65 +226,46 @@
       <button class="modal-close" data-close-modal aria-label="Закрыть">×</button>
       <p class="eyebrow">ЛИЧНЫЙ КАБИНЕТ</p><h2 id="profile-title">Твой профиль</h2>
       <div class="profile-identity"><span class="profile-avatar" id="profile-avatar">S</span><div><strong id="profile-name">Пользователь</strong><p id="profile-email">email@example.com</p></div></div>
-      <div class="profile-stats"><div><strong id="profile-completed">0 / 4</strong><span>Модулей пройдено</span></div><div><strong id="profile-percent">0%</strong><span>Доступных частей выполнено</span></div></div>
+      <div class="profile-stats"><div><strong id="profile-completed">—</strong><span>Модулей пройдено</span></div><div><strong id="profile-percent">—</strong><span>Микротем пройдено</span></div></div>
       <button class="button button-ghost profile-logout" id="profile-logout">Выйти из аккаунта</button>
     </section>
   </div>
 
-  <!-- Окно содержимого учебного модуля -->
-  <div class="modal-backdrop" id="module-modal" aria-hidden="true">
-    <section class="modal module-modal" role="dialog" aria-modal="true" aria-labelledby="module-title">
-      <button class="modal-close" data-close-modal aria-label="Закрыть">×</button>
-      <p class="eyebrow" id="module-kicker">УЧЕБНЫЙ МОДУЛЬ</p><h2 id="module-title">Основы C++</h2>
-      <p class="modal-subtitle" id="module-description"></p>
-      <div class="lesson-list" id="lesson-list"></div>
-      <button class="button button-ghost" id="module-quest" type="button" hidden></button>
-      <p class="form-message" id="module-message" role="status"></p>
-    </section>
-  </div>
-
-  <!-- Полноэкранное окно лекции и мини-теста -->
-  <div class="modal-backdrop lecture-backdrop" id="lecture-modal" aria-hidden="true">
-    <section class="modal lecture-modal" role="dialog" aria-modal="true" aria-labelledby="lecture-title">
-      <button class="modal-close" data-close-modal aria-label="Закрыть">×</button>
-      <div class="lecture-modal-head"><p class="eyebrow" id="lecture-kicker">ЛЕКЦИЯ 01</p><span class="lecture-page-tag" id="lecture-pages">Страницы 1–2</span></div>
-      <h2 id="lecture-title">Языки программирования</h2>
-      <div class="lecture-content" id="lecture-content"></div>
-      <p class="form-message" id="microtopic-message" role="status"></p>
-      <div class="quiz-area" id="quiz-area" hidden>
-        <div class="quiz-heading"><p class="eyebrow">МИНИ-ТЕСТ</p><h3>Проверь понимание темы</h3><p>Выбери один правильный ответ в каждом вопросе.</p></div>
-        <form id="quiz-form"></form>
-        <div class="quiz-actions"><p class="form-message" id="quiz-message" role="status"></p><button class="button button-primary" id="quiz-submit" type="button">Проверить ответы <span>↗</span></button></div>
-        <div class="quiz-result" id="quiz-result" hidden></div>
-      </div>
-      <div class="lecture-modal-actions" id="lecture-modal-actions"><button class="button button-primary" id="start-quiz">Перейти к вопросам <span>↓</span></button></div>
-      <form class="activity-form" id="practice-form">
-        <h3>Практика</h3>
-        <p class="activity-prompt" id="practice-prompt"></p>
-        <label for="practice-answer">Ответ</label>
-        <input id="practice-answer" required autocomplete="off">
-        <button class="button button-ghost" type="submit">Проверить практику</button>
-        <p class="form-message" id="practice-message" role="status"></p>
-      </form>
-    </section>
-  </div>
-
   <div class="modal-backdrop" id="quest-modal" aria-hidden="true">
-    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="quest-title">
+    <section class="modal quest-modal" role="dialog" aria-modal="true" aria-labelledby="quest-title">
       <button class="modal-close" data-close-modal aria-label="Закрыть">×</button>
       <p class="eyebrow">ЕЖЕДНЕВНЫЙ КВЕСТ</p>
       <h2 id="quest-title">Задание дня</h2>
       <p class="modal-subtitle" id="quest-date"></p>
-      <form class="activity-form" id="quest-form">
-        <p class="activity-prompt" id="quest-prompt"></p>
-        <label for="quest-answer">Ответ</label>
-        <input id="quest-answer" required autocomplete="off">
+      <form id="quest-form">
+        <div id="quest-question"></div>
         <button class="button button-primary" type="submit">Проверить ответ</button>
-        <p class="form-message" id="quest-message" role="status"></p>
       </form>
+      <p class="form-message" id="quest-message" role="status"></p>
+      <a class="text-link" id="quest-topic" href="#lectures">Открыть тему квеста</a>
+    </section>
+  </div>
+
+  <div class="modal-backdrop" id="saga-modal" aria-hidden="true">
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="saga-title">
+      <button class="modal-close" data-close-modal aria-label="Закрыть">×</button>
+      <p class="eyebrow">ПОМОЩНИК ПО КУРСУ</p>
+      <h2 id="saga-title">Saga</h2>
+      <p class="modal-subtitle">Найди объяснение в курсе или получи подсказку к текущей практике.</p>
+      <p id="saga-context" class="lesson-support"></p>
+      <form id="saga-search" class="saga-search">
+        <label for="saga-query">Что найти в курсе</label>
+        <input id="saga-query" type="search" maxlength="120" required>
+        <div class="lesson-actions">
+          <button class="button button-primary" type="submit">Найти тему</button>
+          <button class="button button-ghost" type="button" id="saga-hint">Подсказка к практике</button>
+        </div>
+      </form>
+      <div class="saga-results" id="saga-results" aria-live="polite"></div>
     </section>
   </div>
 
   <script src="script.js"></script>
+  <script src="course-ui.js"></script>
 </body>
 </html>

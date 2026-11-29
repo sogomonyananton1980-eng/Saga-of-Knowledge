@@ -1,10 +1,10 @@
-// Лекции и тесты находятся в script.js, поэтому кешируем их вместе с оболочкой сайта.
+// Курс и интерфейс кешируются одним набором. Запросы компилятора всегда идут по сети.
 const CACHE_PREFIX = `saga-offline:${self.registration.scope}:`;
-const CACHE_NAME = `${CACHE_PREFIX}v2`;
+const CACHE_NAME = `${CACHE_PREFIX}v3`;
 const scope = new URL(self.registration.scope);
 const indexURL = new URL("index.html", scope).href;
 const errorURL = new URL("404.html", scope).href;
-const assetURLs = ["style.css", "script.js"].map((path) => new URL(path, scope).href);
+const assetURLs = ["style.css", "script.js", "course-ui.js", "course.json"].map((path) => new URL(path, scope).href);
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
@@ -44,4 +44,8 @@ self.addEventListener("fetch", (event) => {
   } else if (assetURLs.includes(url.href)) {
     event.respondWith(caches.open(CACHE_NAME).then(async (cache) => (await cache.match(request)) || fetch(request)));
   }
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data === "course-cache-ready") event.ports[0]?.postMessage(true);
 });

@@ -1,0 +1,188 @@
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
+
+const courseSource = await readFile(new URL("course.json", import.meta.url), "utf8");
+const course = JSON.parse(courseSource);
+const topics = new Map(course.modules.flatMap((module) => module.topics).map((topic) => [topic.id, topic]));
+const files = new Map(Object.entries({
+  "/index.html": "text/html", "/404.html": "text/html", "/style.css": "text/css",
+  "/script.js": "text/javascript", "/course-ui.js": "text/javascript",
+  "/sw.js": "text/javascript", "/course.json": "application/json"
+}));
+const judgeURL = (process.env.JUDGE0_URL || "https://ce.judge0.com").replace(/\/+$/, "");
+const language = Number(process.env.JUDGE0_CPP_LANGUAGE_ID || 105);
+const authToken = process.env.JUDGE0_AUTH_TOKEN;
+const resultFields = "token,status,stdout,stderr,compile_output,message";
+const limit = 96 * 1024;
+let running = 0;
+
+class RequestError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function reply(response, status, type, body) {
+  response.writeHead(status, {
+    "Content-Type": `${type}; charset=utf-8`,
+    "Cache-Control": "no-cache",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin"
+  });
+  response.end(body);
+}
+
+async function readBody(request) {
+  if (request.headers["content-type"]?.split(";")[0].trim() !== "application/json") {
+    throw new RequestError(415, "Ожидается запрос JSON.");
+  }
+  if (Number(request.headers["content-length"]) > limit) throw new RequestError(413, "Запрос слишком большой.");
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+    size += chunk.length;
+    if (size > limit) {
+      request.resume();
+      throw new RequestError(413, "Запрос слишком большой.");
+    }
+    chunks.push(chunk);
+  }
+  try { return JSON.parse(Buffer.concat(chunks).toString("utf8")); }
+  catch { throw new RequestError(400, "Не удалось прочитать запрос."); }
+}
+
+async function judge(path, body, signal) {
+  const response = await fetch(judgeURL + path, {
+    method: body ? "POST" : "GET",
+    headers: {
+      Accept: "application/json",
+      ...(body && { "Content-Type": "application/json" }),
+      ...(authToken && { "X-Auth-Token": authToken })
+    },
+    body: body && JSON.stringify(body),
+    redirect: "error",
+    signal
+  });
+  if (!response.ok) {
+    const busy = response.status === 429 || response.status === 503;
+    throw new RequestError(busy ? 503 : 502, busy
+      ? "Сервис компиляции занят. Повтори запуск чуть позже."
+      : "Сервис компиляции отклонил запрос. Проверь настройки Judge0 на сервере.");
+  }
+  return response.json();
+}
+
+async function execute(code, inputs, signal) {
+  const submissions = inputs.map((input) => ({
+    // В изолятор передаются только код и ввод. Флаги, лимиты и доступ к сети задаёт сервер.
+    language_id: language,
+    compiler_options: "-std=c++17",
+    source_code: Buffer.from(code).toString("base64"),
+    stdin: Buffer.from(input).toString("base64"),
+    enable_network: false,
+    cpu_time_limit: 2,
+    wall_time_limit: 5,
+    memory_limit: 131072,
+    max_file_size: 64,
+    max_processes_and_or_threads: 16
+  }));
+  const batch = await judge("/submissions/batch?base64_encoded=true", { submissions }, signal);
+  if (!Array.isArray(batch) || batch.length !== inputs.length ||
+      batch.some((entry) => !/^[a-zA-Z0-9-]+$/.test(entry?.token || ""))) {
+    throw new RequestError(502, "Сервис компиляции не принял задания. Проверь язык и лимиты Judge0.");
+  }
+  const tokens = batch.map((entry) => entry.token);
+  const query = new URLSearchParams({ tokens: tokens.join(","), base64_encoded: "true", fields: resultFields });
+  while (true) {
+    await delay(650, undefined, { signal });
+    const { submissions: results } = await judge("/submissions/batch?" + query, null, signal);
+    if (!Array.isArray(results) || results.length !== inputs.length ||
+        results.some((result) => !Number.isInteger(result?.status?.id))) {
+      throw new RequestError(502, "Сервис компиляции вернул неполный результат.");
+    }
+    const byToken = new Map(results.map((result) => [result.token, result]));
+    const ordered = tokens.map((token) => byToken.get(token));
+    if (ordered.some((result) => !result)) throw new RequestError(502, "Сервис компиляции вернул неизвестный набор.");
+    if (ordered.every((result) => result.status.id > 2)) return ordered;
+  }
+}
+
+const decode = (value) => typeof value === "string" ? Buffer.from(value, "base64").toString("utf8") : "";
+const normalize = (output) => output.trim().replace(/[ \t\r\n\f\v]+/g, " ");
+
+function verdict(result, test) {
+  const id = result.status.id;
+  const output = decode(result.stdout);
+  const status = id === 3 ? (test && normalize(output) !== normalize(test.stdout) ? "wrong_answer" : "ok")
+    : id === 5 ? "time_limit" : id === 6 ? "compile_error"
+      : (id >= 7 && id <= 12) || id === 14 ? "runtime_error" : "service_error";
+  return {
+    status,
+    stdout: output.slice(0, 8000),
+    stderr: decode(result.stderr).slice(0, 4000),
+    diagnostic: (decode(result.compile_output) || decode(result.message)).slice(0, 6000),
+    ...(test && status === "wrong_answer" && { input: test.stdin, expected: test.stdout })
+  };
+}
+
+async function compiler(request, response) {
+  const origin = request.headers.origin;
+  if ((origin && (!URL.canParse(origin) || new URL(origin).host !== request.headers.host)) ||
+      request.headers["sec-fetch-site"] === "cross-site") {
+    throw new RequestError(403, "Запрос к компилятору должен исходить с сайта курса.");
+  }
+  const body = await readBody(request);
+  const { mode, code, stdin, topicId } = body || {};
+  if (!["run", "practice"].includes(mode) || typeof code !== "string" || !code.trim() ||
+      Buffer.byteLength(code) > 32768 || (mode === "run" && (typeof stdin !== "string" || Buffer.byteLength(stdin) > 8192))) {
+    throw new RequestError(400, "Введи код до 32 КБ и входные данные до 8 КБ.");
+  }
+  const tests = mode === "practice" ? topics.get(topicId)?.practice.tests : null;
+  if (mode === "practice" && !tests?.length) throw new RequestError(404, "Задание не найдено.");
+  if (running >= 2) throw new RequestError(429, "Компилятор занят. Повтори запуск чуть позже.");
+  const timeout = AbortSignal.timeout(35000);
+  const disconnected = new AbortController();
+  response.once("close", () => disconnected.abort());
+  running++;
+  try {
+    const results = await execute(code, tests ? tests.map((test) => test.stdin) : [stdin],
+      AbortSignal.any([timeout, disconnected.signal]));
+    const cases = results.map((result, index) => verdict(result, tests?.[index]));
+    reply(response, 200, "application/json", JSON.stringify({ cases }));
+  } catch (error) {
+    if (disconnected.signal.aborted) return;
+    if (error instanceof RequestError) throw error;
+    throw new RequestError(503, timeout.aborted
+      ? "Сервис компиляции не ответил вовремя. Попробуй ещё раз."
+      : "Сервис компиляции недоступен. Проверь подключение сервера к Judge0.");
+  } finally {
+    running--;
+  }
+}
+
+const server = createServer({ requestTimeout: 45000, headersTimeout: 10000 }, async (request, response) => {
+  try {
+    const path = new URL(request.url, "http://localhost").pathname;
+    const api = path === "/api/compiler";
+    if (api && request.method === "POST") return await compiler(request, response);
+    if (!["GET", "HEAD"].includes(request.method) || api) {
+      throw new RequestError(405, "Метод не поддерживается.");
+    }
+    const route = path === "/" ? "/index.html" : path;
+    const file = files.has(route) ? route : "/404.html";
+    const body = request.method === "HEAD" ? null
+      : file === "/course.json" ? courseSource : await readFile(new URL("." + file, import.meta.url));
+    reply(response, file === route ? 200 : 404, files.get(file), body);
+  } catch (error) {
+    const status = error.status || 500;
+    const message = error.status ? error.message : "Ошибка сервера.";
+    reply(response, status, "application/json", JSON.stringify({ error: message }));
+  }
+});
+
+server.listen(Number(process.env.PORT || 8080), process.env.SAGA_HOST || "127.0.0.1", () => {
+  const { address, port } = server.address();
+  console.log(`Saga of Knowledge: http://${address}:${port}`);
+});
