@@ -33,7 +33,25 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   const progressKey = (topic, part) => prefix() + part + ":" + topic.id;
-  const passed = (topic, part) => read(progressKey(topic, part)) === "1";
+  const api = window.accountStore;
+  function passed(topic, part) {
+    if (!getSession()) return read(progressKey(topic,part)) === "1";
+    const threshold = part==="quiz" ? 0.8 : 1;
+    return api.state.progress?.some(row=>row.topic===topic.id && row.kind===part && row.ratio>=threshold)
+      || read(prefix()+"pending-pass:"+part+":"+topic.id)==="1";
+  }
+  function saveStudy(topic,kind,answers,success) {
+    if (!getSession()) return !success || write(progressKey(topic,kind),"1");
+    try {
+      api.enqueue(topic.id,kind,answers);
+      if(success) write(prefix()+"pending-pass:"+kind+":"+topic.id,"1");
+      return true;
+    } catch {return false;}
+  }
+  $("#theory-read").addEventListener("click",()=>{
+    if(!saveStudy(activeTopic,"theory",undefined,true)) showMessage($("#study-progress"),"Не удалось сохранить отметку.","error");
+    updateProgress();
+  });
   const completed = (topic) => passed(topic, "quiz") && passed(topic, "practice");
 
   function renderOutline() {
@@ -77,11 +95,19 @@ document.addEventListener("DOMContentLoaded", () => {
     $("#dashboard-progress-fill").style.width = `${percent}%`;
     $("#dashboard-progress-text").textContent = `Пройдено ${topicCount} из ${topics.length} микротем (${percent}%).`;
     $("#hero-start-label").textContent = topicCount === 0 ? "Начать обучение" : topicCount === topics.length ? "Повторить курс" : "Продолжить обучение";
+    $("#study-progress").textContent = `${topicCount} из ${topics.length} тем · ${percent}%`;
+    $("#study-meter").value = topicCount;
+    const stats=api.state;
+    $("#profile-summary").textContent = `${topicCount} из ${topics.length} тем · ${stats.xp||0} XP · серия дней обучения: ${stats.streak||0}`;
+    const names={quiz:"Тест",practice:"Практика",theory:"Теория",quest:"Квест"};
+    const history=(stats.history||[]).map(item=>node("li",new Date(item.created).toLocaleDateString("ru-RU")+" · "+names[item.kind]+" · "+(topics.find(t=>t.id===item.topic)?.title||item.topic)+" · "+item.score+"/"+item.total));
+    $("#profile-history").replaceChildren(...(history.length ? history:[node("li","История появится после первого задания.")]));
     const details = $("#progress-details");
     details.replaceChildren(...[
+      ["Теория", topics.filter(topic=>passed(topic,"theory")).length+" / "+topics.length],
       ["Тесты", `${quizCount} / ${topics.length}`],
       ["Практика", `${practiceCount} / ${topics.length}`],
-      ["Дней с квестом", daysWithQuests()]
+      ["Дней с квестом", getSession() ? stats.quests?.length || 0 : daysWithQuests()]
     ].map(([label, value]) => {
       const item = node("div");
       item.append(node("dt", label), node("dd", value));
@@ -103,13 +129,17 @@ document.addEventListener("DOMContentLoaded", () => {
       const quiz = passed(activeTopic, "quiz");
       const practice = passed(activeTopic, "practice");
       $("#lesson-state").textContent = quiz && practice ? "Тема пройдена ✓" : `Тест ${quiz ? "✓" : "—"} · практика ${practice ? "✓" : "—"}`;
+      const studied=passed(activeTopic,"theory");
+      $("#theory-read").disabled=studied;
+      $("#theory-read").textContent=studied ? "Теория прочитана ✓" : "Отметить теорию прочитанной";
+      $("#lesson-state").textContent+=" · теория "+(studied?"✓":"—");
       $("#lesson-state").classList.toggle("done", quiz && practice);
     }
-    $("#quest-card-status").textContent = read(questOfDay().key) ? "Квест на сегодня выполнен." : "Открыть задание дня.";
+    $("#quest-card-status").textContent = (getSession()?api.state.quests?.some(q=>q.day===new Date(Date.now()+10800000).toISOString().slice(0,10)):read(questOfDay().key)) ? "Квест на сегодня выполнен." : "Открыть задание дня.";
   }
 
   // Текст курса выводится целиком. Подсветка использует только текстовые узлы и классы.
-  function highlight(code) {
+  function highlight(code, target = $("#example-code")) {
     const pattern = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#[ \t]*[a-z]+|\b(?:alignof|auto|bool|break|case|char|const|continue|default|delete|do|double|else|enum|false|float|for|if|int|long|namespace|new|nullptr|return|short|signed|sizeof|static_cast|struct|switch|true|typedef|union|unsigned|using|void|while)\b|\b\d+(?:\.\d+)?[a-zA-Z]*\b/g;
     const fragment = document.createDocumentFragment();
     let offset = 0;
@@ -122,7 +152,7 @@ document.addEventListener("DOMContentLoaded", () => {
       offset = match.index + token.length;
     }
     fragment.append(code.slice(offset));
-    $("#example-code").replaceChildren(fragment);
+    target.replaceChildren(fragment);
   }
 
   function questionField(question, name, label = "") {
@@ -159,11 +189,11 @@ document.addEventListener("DOMContentLoaded", () => {
     );
     const score = correct.filter(Boolean).length;
     const success = score >= 4;
-    const saved = success && write(progressKey(activeTopic, "quiz"), "1");
+    const saved = saveStudy(activeTopic,"quiz",activeTopic.quiz.map((_,i)=>Number(answers.get("question-"+i))),success);
     const result = $("#quiz-result");
     const headline = node("h4", `${score} / 5 · ${success ? (saved ? "Тест зачтён" : "Проходной балл") : "Попробуй ещё раз"}`);
     const summary = node("p", success
-      ? (saved ? "Результат сохранён в этом браузере." : "Браузер не смог сохранить результат. Попробуй ещё раз.")
+      ? (saved ? "Результат сохранён." : "Браузер не смог сохранить результат. Попробуй ещё раз.")
       : passed(activeTopic, "quiz") ? "Ранее полученный зачёт сохранён." : "Разбери ответы ниже и повтори попытку.");
     const review = node("ol", undefined, "answer-review");
     activeTopic.quiz.forEach((question, index) => {
@@ -207,6 +237,7 @@ document.addEventListener("DOMContentLoaded", () => {
     renderQuiz();
     $("#compiler-code").value = read(progressKey(activeTopic, "draft")) ?? starterCode;
     $("#compiler-stdin").value = read(progressKey(activeTopic, "stdin")) ?? "";
+    paintEditor();
     $("#compiler-console").textContent = "";
     showMessage($("#compiler-status"), "");
     showMessage($("#copy-message"), "");
@@ -220,6 +251,7 @@ document.addEventListener("DOMContentLoaded", () => {
       $("#lesson-position").textContent = `${modules[topic.moduleIndex].title} · тема ${index + 1} из ${topics.length}`;
       $("#lesson-title").textContent = topic.title;
       $("#lesson-text").textContent = topic.lecture;
+      $("#lesson-note").textContent = topic.authorNote;
       $("#practice-statement").textContent = topic.practice.statement;
       $("#example-stdin").textContent = topic.example.stdin || "Без ввода";
       $("#example-stdout").textContent = topic.example.stdout || "Пустой вывод";
@@ -234,7 +266,7 @@ document.addEventListener("DOMContentLoaded", () => {
       resetLearningForms();
       updateProgress();
     }
-    if (focus) focusSection($("#lesson-title"));
+    if (focus) { $("#study-space").classList.remove("outline-open"); $(".outline-toggle").setAttribute("aria-expanded","false"); $("#lesson-title").focus({preventScroll:true}); }
   }
 
   function focusSection(target) {
@@ -246,12 +278,28 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!topic) return;
     const hash = topicURL(topic);
     if (location.hash !== hash) history.pushState(null, "", hash);
+    workspace();
     displayTopic(topic, true);
   }
 
   const firstIncomplete = () => topics.find((topic) => !completed(topic)) || topics[0];
 
+  function workspace() {
+    const hash=location.hash;
+    const study=/^#(?:topic\/|program$|compiler$|lectures$|lesson-)/.test(hash);
+    document.body.classList.toggle("studying", study);
+    document.body.classList.toggle("compiler-view",hash==="#compiler");
+    $("#study-space").hidden=!study;
+    $("#study-title").textContent=hash==="#compiler"?"Компилятор C++17":"Учебное пространство";
+    $("#program").classList.add("is-visible");
+    if(study) window.scrollTo({top:0,behavior:"instant"});
+  }
+  $(".outline-toggle").addEventListener("click",event=>{
+    const open=$("#study-space").classList.toggle("outline-open");
+    event.currentTarget.setAttribute("aria-expanded",String(open));
+  });
   function followRoute(focus = true) {
+    workspace();
     const id = location.hash.startsWith("#topic/") ? location.hash.slice(7) : "";
     const topic = topics.find((item) => item.id === id);
     if (topic) displayTopic(topic, focus);
@@ -322,6 +370,7 @@ document.addEventListener("DOMContentLoaded", () => {
     $("#compiler-hint").textContent = online
       ? "Для запуска код и входные данные передаются в изолированный сервис. Для зачёта используются все наборы задания."
       : "Сейчас нет сети. Лекция и тест доступны, для запуска кода нужно подключение.";
+    $("#network-banner").hidden=online;
     $("#offline-status").hidden = online && (!offlineReady || !activeTopic);
     $("#offline-status").textContent = online ? "Курс и тесты доступны офлайн в этом браузере."
       : "Офлайн-режим. Компиляция будет доступна после подключения к сети.";
@@ -366,7 +415,8 @@ document.addEventListener("DOMContentLoaded", () => {
       const successes = cases.filter((item) => item.status === "ok").length;
       if (mode === "practice") {
         const all = successes === cases.length;
-        const saved = all && write(progressKey(topic, "practice"), "1");
+        if (body.account && getSession()?.id===body.account.user?.id) api.apply({...body.account,aiEnabled:api.state.aiEnabled});
+        const saved = all && (getSession() ? Boolean(body.account?.user?.id===getSession().id) : write(progressKey(topic,"practice"),"1"));
         updateProgress();
         showMessage($("#compiler-status"), saved ? `Практика зачтена. Пройдено ${successes} из ${cases.length} наборов.`
           : all ? "Все наборы пройдены, но браузер не смог сохранить зачёт."
@@ -395,10 +445,38 @@ document.addEventListener("DOMContentLoaded", () => {
     $(selector).addEventListener("input", (event) => write(progressKey(activeTopic, type), event.target.value));
   }
 
+  function paintEditor() {
+    const input=$("#compiler-code");
+    highlight(input.value+"\n",$("#highlighted-code"));
+    $("#line-numbers").textContent=input.value.split("\n").map((_,i)=>i+1).join("\n");
+    $(".code-input pre").scrollTop=input.scrollTop;
+    $(".code-input pre").scrollLeft=input.scrollLeft;
+    $("#line-numbers").scrollTop=input.scrollTop;
+  }
+  $("#compiler-code").addEventListener("input",paintEditor);
+  $("#compiler-code").addEventListener("scroll",()=>{
+    const input=$("#compiler-code");
+    $(".code-input pre").scrollTop=input.scrollTop;
+    $(".code-input pre").scrollLeft=input.scrollLeft;
+    $("#line-numbers").scrollTop=input.scrollTop;
+  });
+  function replaceCode(value) {
+    $("#compiler-code").value=value;
+    $("#compiler-code").dispatchEvent(new Event("input"));
+    $("#compiler-code").focus();
+  }
+  $("#editor-clear").addEventListener("click",()=>{replaceCode("");$("#compiler-console").textContent="";showMessage($("#compiler-status"),"");});
+  $("#editor-reset").addEventListener("click",()=>replaceCode(activeTopic.example.code));
+  $("#network-retry").addEventListener("click",async()=>{
+    try {await api.request("session");location.reload();}
+    catch {$("#network-retry").textContent="Связи пока нет · повторить";}
+  });
+
   function questOfDay(date = new Date()) {
     const day = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
     const index = ((day % topics.length) + topics.length) % topics.length;
-    const topic = topics[index];
+    const studied=topics.filter(topic=>passed(topic,"theory")||passed(topic,"quiz")||passed(topic,"practice"));
+    const topic = studied.length ? studied[index % studied.length] : topics[0];
     return {
       topic, question: topic.quiz[1 + (Math.floor(day / topics.length) % 4 + 4) % 4],
       key: prefix() + "quest:" + new Date(day * 86400000).toISOString().slice(0, 10),
@@ -420,13 +498,29 @@ document.addEventListener("DOMContentLoaded", () => {
     return keys.size;
   }
 
-  function showQuest() {
+  async function showQuest() {
+    if(!topics.length) return;
     activeQuest = questOfDay();
+    if(getSession()) {
+      try {
+        const task=await api.request("quest",{});
+        const topic=topics.find(t=>t.id===task.topic);
+        activeQuest={topic,question:topic.quiz[task.question],date:task.day,server:true,done:!!task.done};
+      } catch(error) {
+        $("#quest-date").textContent="Для квеста аккаунта требуется подключение.";
+        $("#quest-form").hidden=true;$("#quest-topic").hidden=true;
+        showMessage($("#quest-message"),error.message,"error");openModal("quest-modal");return;
+      }
+    }
+    $("#quest-form").hidden=false;$("#quest-topic").hidden=false;
+    const list=(api.state.quests||[]).map(q=>node("li",q.day+" · "+(topics.find(t=>t.id===q.topic)?.title||q.topic)+" · +25 XP"));
+    $("#quest-history").replaceChildren(...list);
+    $("#quest-reward").textContent=getSession()?"Награда за квест дня — 25 XP · получено "+api.state.xp+" XP":"Гостевой квест · войди для накопления XP и серии дней.";
     updateProgress();
     $("#quest-date").textContent = `${activeQuest.date} · ${activeQuest.topic.title}`;
     $("#quest-topic").href = topicURL(activeQuest.topic);
     const field = questionField(activeQuest.question, "quest-answer");
-    const done = Boolean(read(activeQuest.key));
+    const done = activeQuest.server ? activeQuest.done : Boolean(read(activeQuest.key));
     field.disabled = done;
     $("#quest-question").replaceChildren(field);
     $("#quest-form button").disabled = done;
@@ -435,9 +529,9 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   $("#quest-open").addEventListener("click", showQuest);
-  $("#quest-form").addEventListener("submit", (event) => {
+  $("#quest-form").addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (questOfDay().key !== activeQuest.key) {
+    if (!activeQuest.server && questOfDay().key !== activeQuest.key) {
       showQuest();
       showMessage($("#quest-message"), "Начался новый день. Открыли новое задание.");
       return;
@@ -445,6 +539,13 @@ document.addEventListener("DOMContentLoaded", () => {
     const form = event.currentTarget;
     const answer = new FormData(form).get("quest-answer");
     if (answer === null) return;
+    if(activeQuest.server) {
+      try {
+        api.apply(await api.request("quest-answer",{day:activeQuest.date,answer:Number(answer)}));
+        await showQuest();showMessage($("#quest-message"),"Квест выполнен · 25 XP засчитаны.");
+      } catch(error) {showMessage($("#quest-message"),error.message,"error");}
+      return;
+    }
     const question = activeQuest.question;
     if (Number(answer) !== question.correctIndex) {
       showMessage($("#quest-message"), "Попробуй ещё раз или открой тему для подсказки.", "error");
@@ -457,40 +558,72 @@ document.addEventListener("DOMContentLoaded", () => {
     } else showMessage($("#quest-message"), "Ответ верный. Браузер не смог сохранить квест.", "error");
   });
 
-  $$("[data-saga-open]").forEach((button) => button.addEventListener("click", () => {
-    $("#saga-search").reset();
-    $("#saga-context").textContent = "Текущая тема — " + activeTopic.title;
-    $("#saga-results").replaceChildren();
-    openModal("saga-modal");
-  }));
-
-  function resultLink(topic) {
-    const link = node("a", topic.title);
-    link.href = topicURL(topic);
-    return link;
+  const chats = new Map();
+  let chatBusy = false;
+  const chatKey = () => owner()+":"+activeTopic.id;
+  function chatHistory() {
+    if(!chats.has(chatKey())) chats.set(chatKey(),[]);
+    return chats.get(chatKey());
   }
-  $("#saga-search").addEventListener("submit", (event) => {
-    event.preventDefault();
-    const words = $("#saga-query").value.toLowerCase().match(/[\p{L}\d+#]+/gu) || [];
-    const hits = topics.map((topic) => {
-      const title = topic.title.toLowerCase();
-      const text = topic.lecture.toLowerCase();
-      return [topic, words.reduce((score, word) => score + (title.includes(word) ? 3 : text.includes(word) ? 1 : 0), 0)];
-    }).filter(([, score]) => score > 0).sort((a, b) => b[1] - a[1]).slice(0, 6);
-    $("#saga-results").replaceChildren(...(hits.length ? hits.map(([topic]) => resultLink(topic))
-      : [node("p", "Совпадений нет. Попробуй название темы или термин из лекции.")]));
-  });
-  $("#saga-hint").addEventListener("click", () => {
-    const firstThought = activeTopic.lecture.split(/(?<=[.!?])\s+(?=[А-ЯЁA-Z])/u)[0];
-    $("#saga-results").replaceChildren(node("p", firstThought),
-      node("p", "Начни с разбора первого набора: выпиши вход, вычисли ожидаемый результат вручную и сравни с выводом программы."),
-      resultLink(activeTopic));
-  });
-
-  document.addEventListener("saga:account", () => {
+  function renderChat() {
+    const log=$("#saga-results");
+    log.replaceChildren(...chatHistory().map(message=>{
+      const row=node("div",undefined,"chat-entry "+message.role);
+      row.append(node("strong",message.role==="user"?"Ты":"Saga · "+message.mode),node("p",message.content));
+      if(message.topic) {const link=node("a","Открыть тему →","text-link");link.href=topicURL(message.topic);row.append(link);}
+      return row;
+    }));
+    log.scrollTop=log.scrollHeight;
+  }
+  function showSaga() {
+    if(!activeTopic)return;
+    const modes=$("#saga-mode");
+    modes.replaceChildren(new Option("Справочный режим · материалы курса","reference"));
+    if(api.state.aiEnabled && getSession() && navigator.onLine) modes.add(new Option("ИИ · серверный API","ai"));
+    $("#saga-context").textContent="Текущая тема — "+activeTopic.title;
+    renderChat();openModal("saga-modal");
+  }
+  $$("[data-saga-open], #nav-saga").forEach(button=>button.addEventListener("click",showSaga));
+  $("#nav-quest").addEventListener("click",showQuest);
+  function reference(message,code,diagnostics) {
+    const query=message.toLowerCase();
+    if(code || diagnostics) {
+      if (/expected.*;|missing.*semicolon/i.test(diagnostics)) return "Компилятор ожидает точку с запятой. Посмотри на инструкцию перед указанной строкой: ошибка часто отмечается уже на следующем токене.";
+      if (/not declared|undeclared/i.test(diagnostics)) return "Имя не объявлено в текущей области видимости. Сверь написание, заголовок, пространство имён и место объявления относительно использования.";
+      if(code && !/\bmain\s*\(/.test(code)) return "В приложенном фрагменте не видно функции main(). Для запуска целой программы нужен вход int main(). Если это отдельная функция, добавь небольшой вызов из main для проверки.";
+      if(code && (code.match(/{/g)||[]).length!==(code.match(/}/g)||[]).length) return "Число открывающих и закрывающих фигурных скобок в тексте различается. Проверь границы функций и циклов. Скобки в строках и комментариях тоже могут влиять на такой простой подсчёт.";
+      if(diagnostics.includes("Превышено время")) return "Проверь, меняется ли условие завершения цикла или аргумент рекурсивного вызова. Проследи первые две итерации на минимальном входе.";
+      if(diagnostics.includes("Неправильный ответ")) return "Сравни ожидаемый и фактический вывод первого непройденного набора. Проверь граничные значения, порядок результатов и отсутствие дополнительных приглашений ввода.";
+      return "Для проверки этого фрагмента проследи значения переменных на первом наборе задачи. Затем запусти тот же ввод в компиляторе. "+activeTopic.authorNote;
+    }
+    if(/подсказ|задач|практик/.test(query)) return activeTopic.authorNote+"\n\nПопробуй вручную получить ожидаемый вывод первого набора задачи, затем запиши эти действия на C++.";
+    const words=query.match(/[\p{L}\d+#]+/gu)||[];
+    const hits=topics.map(t=>[t,words.filter(w=>w.length>2).reduce((n,w)=>n+(t.title.toLowerCase().includes(w)?4:t.lecture.toLowerCase().includes(w)?1:0),0)]).sort((a,b)=>b[1]-a[1]);
+    const topic=hits[0]?.[1]>0?hits[0][0]:activeTopic;
+    return {content:topic.lecture+"\n\n"+topic.authorNote,topic};
+  }
+  async function sendChat(message) {
+    if(chatBusy || !message.trim())return;
+    const history=chatHistory(), context=activeTopic;
+    const mode=$("#saga-mode").value, share=$("#saga-share").checked;
+    const code=share?$("#compiler-code").value:"",diagnostics=share?$("#compiler-console").textContent:"";
+    const previous=history.slice(-6).map(({role,content})=>({role,content}));
+    history.push({role:"user",content:message});renderChat();
+    $("#saga-query").value="";
+    chatBusy=true;$("#saga-search button").disabled=true;
+    try {
+      const reply=mode==="ai" ? (await api.request("assistant",{topic:context.id,message,code,diagnostics,history:previous})).answer : reference(message,code,diagnostics);
+      history.push({role:"assistant",mode:mode==="ai"?"ИИ":"справочник",...(typeof reply==="string"?{content:reply}:reply)});
+    } catch(error){history.push({role:"assistant",mode:"состояние сервиса",content:error.message});}
+    finally {chatBusy=false;$("#saga-search button").disabled=false;if(context===activeTopic) renderChat();}
+  }
+  $("#saga-search").addEventListener("submit",event=>{event.preventDefault();sendChat($("#saga-query").value.trim());});
+  $("#saga-hint").addEventListener("click",()=>sendChat("Дай подсказку к текущей задаче."));
+  document.addEventListener("saga:identity", () => {
     if (activeTopic) resetLearningForms();
     updateProgress();
   });
+  document.addEventListener("saga:stats", updateProgress);
   window.addEventListener("storage", (event) => {
     if (event.key?.startsWith(prefix())) updateProgress();
   });
@@ -528,6 +661,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
   $("#course-retry").addEventListener("click", loadCourse);
+  workspace();
   loadCourse();
   syncNetworkUI();
 
@@ -546,7 +680,7 @@ document.addEventListener("DOMContentLoaded", () => {
       controller.postMessage("course-cache-ready", [channel.port2]);
     }
     navigator.serviceWorker.addEventListener("controllerchange", checkOfflineCache);
-    navigator.serviceWorker.register("sw.js").then(checkOfflineCache).catch(() => {
+    navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(checkOfflineCache).catch(() => {
       if (navigator.onLine) $("#offline-status").hidden = true;
     });
   }

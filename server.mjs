@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { accounts, identity, record, snapshot } from "./accounts.mjs";
+import { aiEnabled, tutor } from "./tutor.mjs";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
@@ -6,8 +9,8 @@ const courseSource = await readFile(new URL("course.json", import.meta.url), "ut
 const course = JSON.parse(courseSource);
 const topics = new Map(course.modules.flatMap((module) => module.topics).map((topic) => [topic.id, topic]));
 const files = new Map(Object.entries({
-  "/index.html": "text/html", "/404.html": "text/html", "/style.css": "text/css",
-  "/script.js": "text/javascript", "/course-ui.js": "text/javascript",
+  "/index.html": "text/html", "/404.html": "text/html", "/offline.html":"text/html", "/style.css": "text/css",
+  "/account-ui.js": "text/javascript", "/script.js": "text/javascript", "/course-ui.js": "text/javascript",
   "/sw.js": "text/javascript", "/course.json": "application/json"
 }));
 const judgeURL = (process.env.JUDGE0_URL || "https://ce.judge0.com").replace(/\/+$/, "");
@@ -128,6 +131,7 @@ function verdict(result, test) {
 }
 
 async function compiler(request, response) {
+  const user = identity(request);
   const origin = request.headers.origin;
   if ((origin && (!URL.canParse(origin) || new URL(origin).host !== request.headers.host)) ||
       request.headers["sec-fetch-site"] === "cross-site") {
@@ -150,7 +154,8 @@ async function compiler(request, response) {
     const results = await execute(code, tests ? tests.map((test) => test.stdin) : [stdin],
       AbortSignal.any([timeout, disconnected.signal]));
     const cases = results.map((result, index) => verdict(result, tests?.[index]));
-    reply(response, 200, "application/json", JSON.stringify({ cases }));
+    if (user && tests) record(user.id, randomUUID(), topicId, "practice", cases.filter(item=>item.status==="ok").length, cases.length);
+    reply(response, 200, "application/json", JSON.stringify({ cases, account: user && tests ? snapshot(user) : undefined }));
   } catch (error) {
     if (disconnected.signal.aborted) return;
     if (error instanceof RequestError) throw error;
@@ -165,6 +170,17 @@ async function compiler(request, response) {
 const server = createServer({ requestTimeout: 45000, headersTimeout: 10000 }, async (request, response) => {
   try {
     const path = new URL(request.url, "http://localhost").pathname;
+    if(path.startsWith("/api/") && path!=="/api/compiler") {
+      const action=path.slice(5);
+      const method=action==="session" ? "GET" : "POST";
+      if(request.method!==method) throw new RequestError(405,"Метод не поддерживается.");
+      const origin=request.headers.origin;
+      if(request.headers["sec-fetch-site"]==="cross-site" || (origin && (!URL.canParse(origin)||new URL(origin).host!==request.headers.host))) throw new RequestError(403,"Запрос с другого сайта.");
+      const body=method==="GET"?{}:await readBody(request);
+      if (!body || typeof body!=="object" || Array.isArray(body)) throw new RequestError(400,"Неверный запрос.");
+      const result=action==="assistant"?await tutor(identity(request),body,topics):await accounts(action,request,response,body,topics);
+      return reply(response,200,"application/json",JSON.stringify({...result, aiEnabled}));
+    }
     const api = path === "/api/compiler";
     if (api && request.method === "POST") return await compiler(request, response);
     if (!["GET", "HEAD"].includes(request.method) || api) {

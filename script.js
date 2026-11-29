@@ -1,27 +1,10 @@
-// Интерактивность Saga of Knowledge.
-// В этой учебной версии аккаунты и прогресс хранятся локально в браузере.
-// Для настоящей авторизации потребуется серверная часть и база данных.
 document.addEventListener("DOMContentLoaded", () => {
   const $ = (selector) => document.querySelector(selector);
   const $$ = (selector) => document.querySelectorAll(selector);
 
-  const STORAGE_USERS = "saga_users";
-  const STORAGE_SESSION = "saga_session";
-
-
   let authMode = "login";
-
-  // Работа с локальными данными.
-  function getUsers() {
-    try { return JSON.parse(localStorage.getItem(STORAGE_USERS) || "[]"); }
-    catch { return []; }
-  }
-  function saveUsers(users) { localStorage.setItem(STORAGE_USERS, JSON.stringify(users)); }
-  function getSession() {
-    try { return JSON.parse(localStorage.getItem(STORAGE_SESSION) || "null"); }
-    catch { return null; }
-  }
-
+  const api = window.accountStore;
+  const getSession = () => api.state.user;
   // Окна и уведомления.
   let modalReturnFocus = null;
 
@@ -91,47 +74,17 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   $$(".auth-tab").forEach((tab) => tab.addEventListener("click", () => setAuthMode(tab.dataset.authTab)));
   $("#auth-open").addEventListener("click", () => { setAuthMode("login"); openModal("auth-modal"); });
-  $("#auth-form").addEventListener("submit", (event) => {
+  $("#auth-form").addEventListener("submit", async (event) => {
     event.preventDefault();
-    const email = $("#auth-email").value.trim().toLowerCase();
-    const password = $("#auth-password").value;
-    const name = $("#auth-name").value.trim();
-    const users = getUsers();
-
-    if (password.length < 6) {
-      showMessage($("#auth-message"), "Пароль должен содержать не менее 6 символов.", "error");
-      return;
-    }
-
-    if (authMode === "register") {
-      if (name.length < 2) {
-        showMessage($("#auth-message"), "Укажи имя длиной не менее двух символов.", "error");
-        return;
-      }
-      if (users.some((user) => user.email === email)) {
-        showMessage($("#auth-message"), "Аккаунт с такой почтой уже существует. Попробуй войти.", "error");
-        return;
-      }
-      // Внимание: пароль здесь хранится в браузере только для демонстрации.
-      // Не используй реальные пароли. В серверной версии будет хеширование на backend.
-      users.push({ name, email, password });
-      saveUsers(users);
-      localStorage.setItem(STORAGE_SESSION, JSON.stringify({ name, email }));
+    $("#auth-submit").disabled = true;
+    try {
+      const state = await api.request(authMode,{name:$("#auth-name").value,email:$("#auth-email").value,password:$("#auth-password").value});
+      api.apply(state); api.notify();
       $("#auth-form").reset();
-      updateAccountUI();
       closeModal($("#auth-modal"));
-      return;
-    }
-
-    const user = users.find((item) => item.email === email && item.password === password);
-    if (!user) {
-      showMessage($("#auth-message"), "Неверная почта или пароль. Проверь данные либо зарегистрируйся.", "error");
-      return;
-    }
-    localStorage.setItem(STORAGE_SESSION, JSON.stringify({ name: user.name, email: user.email }));
-    $("#auth-form").reset();
-    updateAccountUI();
-    closeModal($("#auth-modal"));
+      openProfile();
+    } catch(error) { showMessage($("#auth-message"),error.message,"error"); }
+    finally { $("#auth-submit").disabled = false; }
   });
 
   function updateAccountUI() {
@@ -142,15 +95,16 @@ document.addEventListener("DOMContentLoaded", () => {
       $("#user-name").textContent = session.name;
       $("#user-avatar").textContent = session.name.charAt(0).toUpperCase();
     }
-    document.dispatchEvent(new Event("saga:account"));
+
   }
 
-  function logout() {
-    localStorage.removeItem(STORAGE_SESSION);
-    setAccountMenu(false);
-    updateAccountUI();
-    closeModal($("#profile-modal"));
-    $("#auth-open").focus();
+  async function logout() {
+    try {
+      api.apply(await api.request("logout",{})); api.notify();
+      setAccountMenu(false);
+      closeModal($("#profile-modal"));
+      $("#auth-open").focus();
+    } catch { openProfile(); showMessage($("#profile-message"),"Для выхода подключись к серверу.","error"); }
   }
   $("#logout-button").addEventListener("click", logout);
   $("#profile-logout").addEventListener("click", logout);
@@ -158,12 +112,23 @@ document.addEventListener("DOMContentLoaded", () => {
   function openProfile() {
     const session = getSession();
     if (!session) return;
+    $("#edit-name").value = session.name;
+    showMessage($("#profile-message"),"");
     $("#profile-name").textContent = session.name;
     $("#profile-email").textContent = session.email;
     $("#profile-avatar").textContent = session.name.charAt(0).toUpperCase();
     openModal("profile-modal");
     setAccountMenu(false);
   }
+  $("#profile-edit").addEventListener("submit",async event=>{
+    event.preventDefault();
+    try {
+      api.apply(await api.request("profile",{name:$("#edit-name").value}));
+      openProfile(); updateAccountUI(); api.notify();
+      showMessage($("#profile-message"),"Имя сохранено.");
+    } catch(error){ showMessage($("#profile-message"),error.message,"error"); }
+  });
+  $("#nav-account").addEventListener("click",()=>getSession()?openProfile():$("#auth-open").click());
   $("#profile-open-menu").addEventListener("click", openProfile);
   const accountButton = $("#profile-open");
   const accountMenu = $("#user-menu");
@@ -193,11 +158,8 @@ document.addEventListener("DOMContentLoaded", () => {
   menuToggle.addEventListener("click", () => {
     setNavigationOpen(!nav.classList.contains("open"));
   });
-  nav.querySelectorAll("a").forEach((link) => link.addEventListener("click", () => {
+  nav.querySelectorAll("a, button").forEach((link) => link.addEventListener("click", () => {
     if (!nav.classList.contains("open")) return;
-    const target = $(link.getAttribute("href"));
-    target.tabIndex = -1;
-    target.focus({ preventScroll: true });
     setNavigationOpen(false);
   }));
   document.addEventListener("keydown", (event) => {
@@ -262,9 +224,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   updateAccountUI();
   window.sagaShell = { getSession, openModal, closeModal, showMessage };
-  window.addEventListener("storage", (event) => {
-    if (event.key !== STORAGE_SESSION && event.key !== null) return;
-    $$(".modal-backdrop.visible").forEach(closeModal);
-    updateAccountUI();
-  });
+  document.addEventListener("saga:identity",updateAccountUI);
+  document.addEventListener("saga:stats",updateAccountUI);
+  api.refresh();
 });
