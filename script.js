@@ -42,17 +42,30 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // Окна и уведомления.
+  let modalReturnFocus = null;
+
   function openModal(id) {
     const modal = document.getElementById(id);
-    if (!modal) return;
+    if (!modal || modal.classList.contains("visible")) return;
+    modalReturnFocus = document.activeElement;
     modal.classList.add("visible");
     modal.setAttribute("aria-hidden", "false");
     document.body.classList.add("modal-open");
+    modal.querySelector(".modal").scrollTop = 0;
+    modal.querySelector("[data-close-modal]").focus();
+    $$("body > header, body > main, body > footer").forEach((element) => { element.inert = true; });
   }
   function closeModal(modal) {
+    if (!modal.classList.contains("visible")) return;
     modal.classList.remove("visible");
     modal.setAttribute("aria-hidden", "true");
-    if (!$(".modal-backdrop.visible")) document.body.classList.remove("modal-open");
+    document.body.classList.remove("modal-open");
+    $$("body > header, body > main, body > footer").forEach((element) => { element.inert = false; });
+    const focusTarget = modalReturnFocus?.isConnected && modalReturnFocus.getClientRects().length
+      ? modalReturnFocus
+      : (modal.id === "lecture-modal" ? $(".lecture-card[data-lecture='" + activeLecture + "']") : getSession() ? $("#profile-open") : $("#auth-open"));
+    focusTarget?.focus();
+    modalReturnFocus = null;
   }
   $$(".modal-backdrop").forEach((backdrop) => {
     backdrop.addEventListener("click", (event) => {
@@ -63,7 +76,19 @@ document.addEventListener("DOMContentLoaded", () => {
     button.addEventListener("click", () => closeModal(button.closest(".modal-backdrop")));
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") $$(".modal-backdrop.visible").forEach(closeModal);
+    const modal = $(".modal-backdrop.visible");
+    if (!modal) return;
+    if (event.key === "Escape") closeModal(modal);
+    if (event.key !== "Tab") return;
+    const controls = [...modal.querySelectorAll("button, input, a[href]")].filter(
+      (element) => !element.disabled && element.getClientRects().length
+    );
+    const first = controls[0];
+    const last = controls.at(-1);
+    if (!controls.includes(document.activeElement) || document.activeElement === (event.shiftKey ? first : last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first)?.focus();
+    }
   });
 
   function showMessage(element, text, type = "") {
@@ -113,8 +138,8 @@ document.addEventListener("DOMContentLoaded", () => {
       saveUsers(users);
       localStorage.setItem(STORAGE_SESSION, JSON.stringify({ name, email }));
       $("#auth-form").reset();
-      closeModal($("#auth-modal"));
       updateAccountUI();
+      closeModal($("#auth-modal"));
       return;
     }
 
@@ -125,8 +150,8 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     localStorage.setItem(STORAGE_SESSION, JSON.stringify({ name: user.name, email: user.email }));
     $("#auth-form").reset();
-    closeModal($("#auth-modal"));
     updateAccountUI();
+    closeModal($("#auth-modal"));
   });
 
   function updateAccountUI() {
@@ -134,16 +159,18 @@ document.addEventListener("DOMContentLoaded", () => {
     $("#auth-open").hidden = Boolean(session);
     $("#user-menu").hidden = !session;
     $("#dashboard").hidden = !session;
+    $("#nav-progress").hidden = !session;
     if (session) {
       $("#user-name").textContent = session.name;
       $("#user-avatar").textContent = session.name.charAt(0).toUpperCase();
-      updateProgressUI();
     }
+    updateProgressUI();
+    updateLectureProgress();
   }
 
   function logout() {
     localStorage.removeItem(STORAGE_SESSION);
-    $("#user-dropdown").classList.remove("show");
+    setAccountMenu(false);
     updateAccountUI();
     closeModal($("#profile-modal"));
   }
@@ -160,14 +187,23 @@ document.addEventListener("DOMContentLoaded", () => {
     $("#profile-completed").textContent = `${completed.length} / ${modules.length}`;
     $("#profile-percent").textContent = `${Math.round(completed.length / modules.length * 100)}%`;
     openModal("profile-modal");
-    $("#user-dropdown").classList.remove("show");
+    setAccountMenu(false);
   }
-  $("#profile-open").addEventListener("click", openProfile);
   $("#profile-open-menu").addEventListener("click", openProfile);
-  $("#user-menu").addEventListener("mouseenter", () => $("#user-dropdown").classList.add("show"));
-  $("#user-menu").addEventListener("mouseleave", () => $("#user-dropdown").classList.remove("show"));
-  $("#user-menu").addEventListener("click", (event) => {
-    if (event.target.closest("#profile-open")) $("#user-dropdown").classList.toggle("show");
+  const accountButton = $("#profile-open");
+  const accountMenu = $("#user-menu");
+  function setAccountMenu(open) {
+    $("#user-dropdown").classList.toggle("show", open);
+    accountButton.setAttribute("aria-expanded", String(open));
+  }
+  accountButton.addEventListener("click", () => setAccountMenu(accountButton.getAttribute("aria-expanded") !== "true"));
+  document.addEventListener("click", (event) => {
+    if (!accountMenu.contains(event.target)) setAccountMenu(false);
+  });
+  accountMenu.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || accountButton.getAttribute("aria-expanded") !== "true") return;
+    setAccountMenu(false);
+    accountButton.focus();
   });
 
   // Открытие модуля и отметка о его завершении.
@@ -194,12 +230,13 @@ document.addEventListener("DOMContentLoaded", () => {
     const button = document.createElement("button");
     button.id = "complete-module";
     button.className = "button button-primary module-complete";
-    button.textContent = completed.includes(index) ? "Модуль пройден ✓" : "Отметить модуль пройденным";
-    button.disabled = !session || completed.includes(index);
+    button.textContent = !session ? "Войти, чтобы сохранять прогресс" : completed.includes(index) ? "Модуль пройден ✓" : "Отметить модуль пройденным";
+    button.disabled = Boolean(session && completed.includes(index));
     button.addEventListener("click", () => {
       const current = getSession();
       if (!current) {
         closeModal($("#module-modal"));
+        setAuthMode("login");
         openModal("auth-modal");
         return;
       }
@@ -207,6 +244,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!progress.includes(activeModule)) progress.push(activeModule);
       saveProgress(current.email, progress);
       openModule(activeModule);
+      $("#module-modal [data-close-modal]").focus();
       updateProgressUI();
     });
     $("#module-message").after(button);
@@ -216,8 +254,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function updateProgressUI() {
     const session = getSession();
-    if (!session) return;
-    const count = getProgress(session.email).length;
+    const count = session ? getProgress(session.email).length : 0;
     const percent = Math.round(count / modules.length * 100);
     $("#completed-count").textContent = `${count} / ${modules.length}`;
     $("#dashboard-progress-fill").style.width = `${percent}%`;
@@ -330,7 +367,6 @@ int main()
   }
   function saveLectureProgress(progress) {
     localStorage.setItem(lectureProgressKey(), JSON.stringify(progress));
-    renderLectureCards();
     updateLectureProgress();
   }
   function renderLectureCards() {
@@ -346,11 +382,26 @@ int main()
     $$(".lecture-card").forEach((card) => card.addEventListener("click", () => openLecture(Number(card.dataset.lecture))));
   }
   function updateLectureProgress() {
-    const completed = getLectureProgress().length;
+    const progress = getLectureProgress();
+    const completed = lectures.filter((lecture) => progress.includes(lecture.id)).length;
     const percent = Math.round(completed / lectures.length * 100);
     $("#lecture-progress-fill").style.width = `${percent}%`;
     $("#lecture-progress-caption").textContent = `Пройдено лекций: ${completed} из ${lectures.length}`;
+    $("#hero-start-label").textContent = completed === 0 ? "Начать первую лекцию" : completed === lectures.length ? "Повторить лекции" : "Продолжить с лекции";
+    $$(".lecture-card").forEach((card) => {
+      const passed = progress.includes(lectures[Number(card.dataset.lecture)].id);
+      card.querySelector(".lecture-card-check").textContent = passed ? "✓" : "↗";
+      card.querySelector(".lecture-card-status").textContent = passed ? "ТЕСТ ПРОЙДЕН" : "ЛЕКЦИЯ И ТЕСТ";
+    });
   }
+  $("#hero-start").addEventListener("click", (event) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const progress = getLectureProgress();
+    const next = lectures.findIndex((lecture) => !progress.includes(lecture.id));
+    if (next < 0) return;
+    event.preventDefault();
+    openLecture(next);
+  });
   function openLecture(index) {
     activeLecture = index;
     const lecture = lectures[index];
@@ -360,7 +411,7 @@ int main()
     $("#lecture-content").innerHTML = lecture.content;
     $("#quiz-area").hidden = true;
     $("#quiz-result").hidden = true;
-    $("#start-quiz").hidden = false;
+    $("#lecture-modal-actions").hidden = false;
     $("#quiz-submit").disabled = false;
     $("#quiz-submit").textContent = "Проверить ответы ↗";
     $("#quiz-message").textContent = "";
@@ -372,8 +423,9 @@ int main()
   }
   $("#start-quiz").addEventListener("click", () => {
     $("#quiz-area").hidden = false;
-    $("#start-quiz").hidden = true;
-    $("#quiz-area").scrollIntoView({ behavior: "smooth", block: "start" });
+    $("#lecture-modal-actions").hidden = true;
+    $("#quiz-form input").focus({ preventScroll: true });
+    $("#quiz-area").scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
   });
   $("#quiz-submit").addEventListener("click", () => {
     const lecture = lectures[activeLecture];
@@ -400,29 +452,42 @@ int main()
     $("#quiz-message").textContent = passed ? "Результат сохранён в этом браузере." : "Изучи пояснения и повтори тест.";
     $("#quiz-submit").textContent = passed ? "Тест пройден ✓" : "Проверить снова ↗";
     $("#quiz-submit").disabled = passed;
-    result.scrollIntoView({ behavior: "smooth", block: "start" });
+    result.tabIndex = -1;
+    result.focus({ preventScroll: true });
+    result.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
   });
 
   renderLectureCards();
-  updateLectureProgress();
 
 
   // Интерактивное мобильное меню.
   const menuToggle = $(".menu-toggle");
   const nav = $(".main-nav");
+  function setNavigationOpen(open) {
+    nav.classList.toggle("open", open);
+    menuToggle.setAttribute("aria-expanded", String(open));
+  }
   menuToggle.addEventListener("click", () => {
-    const isOpen = nav.classList.toggle("open");
-    menuToggle.setAttribute("aria-expanded", String(isOpen));
+    setNavigationOpen(!nav.classList.contains("open"));
   });
   nav.querySelectorAll("a").forEach((link) => link.addEventListener("click", () => {
-    nav.classList.remove("open");
-    menuToggle.setAttribute("aria-expanded", "false");
+    if (!nav.classList.contains("open")) return;
+    const target = $(link.getAttribute("href"));
+    target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    setNavigationOpen(false);
   }));
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !nav.classList.contains("open")) return;
+    setNavigationOpen(false);
+    menuToggle.focus();
+  });
 
   // Реакция 3D-объекта и карточек на движение курсора.
   const heroArt = $("#hero-art");
   const cppObject = $(".cpp-object");
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!reduceMotion && "IntersectionObserver" in window) document.documentElement.classList.add("reveal-enabled");
   if (!reduceMotion && window.matchMedia("(pointer: fine)").matches) {
     heroArt.addEventListener("pointermove", (event) => {
       const rect = heroArt.getBoundingClientRect();
@@ -461,7 +526,10 @@ int main()
       entries.forEach((entry) => {
         if (entry.isIntersecting) {
           nav.querySelectorAll("a").forEach((link) => {
-            link.classList.toggle("active", link.getAttribute("href") === `#${entry.target.id}`);
+            const current = link.getAttribute("href") === `#${entry.target.id}`;
+            link.classList.toggle("active", current);
+            if (current) link.setAttribute("aria-current", "location");
+            else link.removeAttribute("aria-current");
           });
         }
       });
@@ -470,5 +538,17 @@ int main()
   }
 
   updateAccountUI();
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("sw.js").then(() => navigator.serviceWorker.ready).then(() => {
+      const status = $("#offline-status");
+      const updateOfflineStatus = () => {
+        status.textContent = navigator.onLine ? "Лекции и тесты доступны офлайн в этом браузере." : "Офлайн-режим. Лекции и тесты доступны.";
+        status.hidden = false;
+      };
+      updateOfflineStatus();
+      window.addEventListener("online", updateOfflineStatus);
+      window.addEventListener("offline", updateOfflineStatus);
+    }).catch((error) => console.warn("Не удалось включить офлайн-доступ.", error));
+  }
   console.log("Saga of Knowledge: интерактивная версия загружена.");
 });
