@@ -55,8 +55,11 @@ h1 span, h2 span { color: #bdb1ff; }
 .button-primary { color: #111019; background: linear-gradient(120deg, #d5ceff, #a99aff); box-shadow: 0 8px 30px rgba(169,154,255,.18); }
 .button-primary:hover { box-shadow: 0 12px 36px rgba(169,154,255,.32); }
 .button-primary > span:last-child { font-size: 17px; }
-.button-ghost { border: 1px solid rgba(255,255,255,.2); color: #e4e3ed; }
-.button-ghost:hover { background: rgba(255,255,255,.06); }
+.button-ghost { border: 1px solid #514968; color: #e4e3ed; background: #1a1825; cursor: pointer; }
+.button-ghost:hover:not(:disabled) { border-color: #aa9aff; background: #28233b; }
+.button:active:not(:disabled) { transform: translateY(0) scale(.98); }
+.button:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 3px; }
+.button:disabled { background: #23212e; color: #a6a2b7; border-color: #494456; opacity: 1; box-shadow: none; transform: none; cursor: default; }
 .hero-meta { display: flex; align-items: center; gap: 23px; margin-top: 54px; }
 .meta-item { display: flex; align-items: center; gap: 11px; }
 .meta-item strong { font: 600 19px var(--display); color: #e5e1ff; }
@@ -377,7 +380,29 @@ button.program-card { color: inherit; font: inherit; text-align: left; cursor: p
 .error-page .cta-copy h1 { font-size: clamp(36px, 6vw, 62px); }
 .error-page .hero-actions { margin-top: 24px; }
 
-@media (max-width: 760px) {
+.feature-card { align-items: flex-start; text-align: left; color: var(--text); cursor: pointer; gap: 16px; min-height: 175px; }
+.feature-title { display: block; position: relative; z-index: 1; font: 700 19px var(--display); }
+.feature-detail { display: block; position: relative; z-index: 1; color: var(--muted); font-size: 13px; margin-top: 8px; }
+.feature-card .mini-progress { width: 100%; margin-top: 0; }
+.feature-card .saga-orb { width: 54px; height: 54px; right: 10%; top: 16%; font-size: 22px; }
+.progress-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin: 16px 0 0; }
+.progress-details div, .module-topic { padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.progress-details dt { color: var(--muted); font-size: 12px; }
+.progress-details dd { margin: 6px 0 0; color: var(--accent-light); font: 700 18px var(--display); }
+.module-topic h3 { margin-bottom: 8px; font-size: 14px; }
+.module-lecture { width: 100%; justify-content: space-between; gap: 12px; margin-top: 6px; text-align: left; }
+.module-lecture span:last-child { flex-shrink: 0; font-size: 11px; }
+.microtopic-button { padding: 8px 12px; margin: 0 0 17px; min-height: 40px; }
+.concept-list .microtopic-button { margin: 8px 0 0; }
+.activity-form { display: grid; gap: 10px; justify-items: start; }
+.lecture-modal .activity-form { border-top: 1px solid var(--line); margin-top: 22px; padding-top: 20px; }
+.activity-form h3, .activity-form p { margin: 0; }
+.activity-prompt { color: var(--text); font-size: 14px; line-height: 1.6; }
+.activity-form label { color: var(--muted); font-size: 13px; }
+.activity-form input { width: 100%; padding: 12px; background: #111019; color: var(--text); border: 1px solid #514968; border-radius: 9px; font: inherit; }
+.activity-form input:disabled { color: var(--muted); }
+
+@media (max-width: 850px) {
   .menu-toggle { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 5px; width: 44px; height: 44px; border: 1px solid var(--line); background: #151620; border-radius: 9px; }
   .menu-toggle span { width: 18px; height: 1px; background: var(--text); }
   .site-header { min-height: 72px; gap: 8px; }
