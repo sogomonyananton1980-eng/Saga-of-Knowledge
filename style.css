@@ -569,3 +569,21 @@ button:disabled {cursor:default}
 .saga-token { color: #c9afff; }
 .saga-comment { color: #a7bba9; }
 .chat-log { grid-template-columns: minmax(0, 1fr); }
+
+#saga-modal { color-scheme: dark; grid-template-rows: minmax(0, 1fr); padding: 12px; }
+#saga-modal .modal { max-height: min(94dvh, calc(100dvh - 24px)); overscroll-behavior: contain; }
+#saga-modal, #saga-modal * { scrollbar-width: thin; scrollbar-color: #75658c #191720; }
+#saga-modal .chat-log { max-height: clamp(150px, 36dvh, 420px); touch-action: pan-y; }
+#saga-modal .lesson-actions { flex-wrap: wrap; }
+#saga-modal .saga-search { margin-bottom: 0; }
+.saga-code { display: grid; grid-template-columns: minmax(0, 1fr); }
+.saga-copy { justify-self: end; display: inline-flex; align-items: center; gap: .45em; min-height: 32px; padding: 5px 9px; border: 1px solid #554b68; border-radius: 7px; color: #e4d8ff; background: #262230; cursor: pointer; }
+.saga-copy::before { content: ""; width: 10px; height: 12px; border: 1px solid currentColor; border-radius: 2px; box-shadow: -3px -3px 0 -1px #262230, -3px -3px 0 0 currentColor; margin: 3px 0 0 3px; }
+.saga-copy:hover:enabled { background: #393044; }
+#saga-modal button:active:enabled { transform: translateY(1px); }
+#saga-modal button:focus-visible { outline: 2px solid #cfb3ff; outline-offset: 2px; }
+.saga-copy:disabled { background: #24212b; color: #c2b4d4; cursor: default; }
+@media (max-width: 600px) {
+  #saga-modal .modal { padding: 24px 16px max(16px, env(safe-area-inset-bottom)); }
+  .saga-copy { min-height: 40px; min-width: 40px; justify-content: center; }
+}

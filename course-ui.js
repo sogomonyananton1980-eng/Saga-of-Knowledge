@@ -589,14 +589,35 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function codeBlock(source, language) {
     const block = node("div", undefined, "saga-code");
-    const button = node("button", "Копировать код", "text-link");
+    const button = node("button", "", "saga-copy");
     button.type = "button";
+    button.title = "Копировать код";
+    button.setAttribute("aria-label", button.title);
+    button.setAttribute("aria-live", "polite");
     button.addEventListener("click", async () => {
+      button.disabled = true;
       try {
         await navigator.clipboard.writeText(source);
         button.textContent = "Скопировано";
       } catch {
-        button.textContent = "Не удалось скопировать";
+        // Запасной способ для браузеров с ограниченным Clipboard API.
+        const selection = window.getSelection();
+        const saved = selection.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
+        const range = document.createRange();
+        range.selectNodeContents(code);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        try {
+          button.textContent = document.execCommand("copy") ? "Скопировано" : "Не удалось скопировать";
+        } catch {
+          button.textContent = "Не удалось скопировать";
+        } finally {
+          selection.removeAllRanges();
+          if (saved) selection.addRange(saved);
+        }
+      } finally {
+        button.setAttribute("aria-label", button.textContent);
+        setTimeout(() => { button.disabled = false; button.textContent = ""; button.setAttribute("aria-label", button.title); }, 1600);
       }
     });
     const pre = node("pre");

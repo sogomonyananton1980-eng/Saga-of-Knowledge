@@ -1,6 +1,6 @@
 // Курс и интерфейс кешируются одним набором. Запросы компилятора всегда идут по сети.
 const CACHE_PREFIX = `saga-offline:${self.registration.scope}:`;
-const CACHE_NAME = `${CACHE_PREFIX}v5`;
+const CACHE_NAME = `${CACHE_PREFIX}v6`;
 const scope = new URL(self.registration.scope);
 const indexURL = new URL("index.html", scope).href;
 const errorURL = new URL("404.html", scope).href;

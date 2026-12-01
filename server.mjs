@@ -15,6 +15,7 @@ const files = new Map(Object.entries({
   "/sw.js": "text/javascript", "/course.json": "application/json"
 }));
 const judgeURL = (process.env.JUDGE0_URL || "https://ce.judge0.com").replace(/\/+$/, "");
+const useWandbox = judgeURL === "https://ce.judge0.com" && !process.env.JUDGE0_AUTH_TOKEN;
 const language = Number(process.env.JUDGE0_CPP_LANGUAGE_ID || 105);
 const authToken = process.env.JUDGE0_AUTH_TOKEN;
 const resultFields = "token,status,stdout,stderr,compile_output,message";
@@ -73,7 +74,7 @@ async function judge(path, body, signal) {
     const busy = response.status === 429 || response.status === 503;
     throw new RequestError(busy ? 503 : 502, busy
       ? "Сервис компиляции занят. Повтори запуск чуть позже."
-      : "Сервис компиляции отклонил запрос. Проверь настройки Judge0 на сервере.");
+      : `Judge0 отклонил запрос (HTTP ${response.status}).`);
   }
   return response.json();
 }
@@ -118,15 +119,36 @@ const normalize = (output) => output.trim().replace(/[ \t\r\n\f\v]+/g, " ");
 
 function verdict(result, test) {
   const id = result.status.id;
-  const output = decode(result.stdout);
-  const status = id === 3 ? (test && normalize(output) !== normalize(test.stdout) ? "wrong_answer" : "ok")
-    : id === 5 ? "time_limit" : id === 6 ? "compile_error"
-      : (id >= 7 && id <= 12) || id === 14 ? "runtime_error" : "service_error";
+  const status = id === 3 ? "ok" : id === 5 ? "time_limit" : id === 6 ? "compile_error"
+    : (id >= 7 && id <= 12) || id === 14 ? "runtime_error" : "service_error";
+  return compareOutput(status, decode(result.stdout), decode(result.stderr),
+    decode(result.compile_output) || decode(result.message), test);
+}
+
+async function runWandbox(code, stdin, test, signal) {
+  const response = await fetch("https://wandbox.org/api/compile.json", {
+    method: "POST", redirect: "error", signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ compiler: "gcc-13.2.0", options: "c++17", code, stdin, save: false })
+  });
+  if (!response.ok) throw new RequestError(response.status === 429 ? 429 : 502,
+    `Wandbox отклонил запрос (HTTP ${response.status}). Попробуй позже.`);
+  const result = await response.json();
+  if (!/^-?\d+$/.test(result?.status ?? "") && !result?.signal) throw new RequestError(502, "Wandbox вернул неполный результат.");
+  const diagnostic = result.compiler_message || "";
+  let status = "ok";
+  if (result.signal) status = /time limit|xcpu/i.test(result.signal) ? "time_limit" : "runtime_error";
+  else if (Number(result.status) !== 0) status = /error:|undefined reference|fatal error/i.test(diagnostic) ? "compile_error" : "runtime_error";
+  return compareOutput(status, result.program_output || "", result.program_error || "", diagnostic || result.signal || "", test);
+}
+
+function compareOutput(status, output, stderr, diagnostic, test) {
+  if (status === "ok" && test && normalize(output) !== normalize(test.stdout)) status = "wrong_answer";
   return {
     status,
     stdout: output.slice(0, 8000),
-    stderr: decode(result.stderr).slice(0, 4000),
-    diagnostic: (decode(result.compile_output) || decode(result.message)).slice(0, 6000),
+    stderr: stderr.slice(0, 4000),
+    diagnostic: diagnostic.slice(0, 6000),
     ...(test && status === "wrong_answer" && { input: test.stdin, expected: test.stdout })
   };
 }
@@ -152,9 +174,11 @@ async function compiler(request, response) {
   response.once("close", () => disconnected.abort());
   running++;
   try {
-    const results = await execute(code, tests ? tests.map((test) => test.stdin) : [stdin],
-      AbortSignal.any([timeout, disconnected.signal]));
-    const cases = results.map((result, index) => verdict(result, tests?.[index]));
+    const inputs = tests ? tests.map(test => test.stdin) : [stdin];
+    const signal = AbortSignal.any([timeout, disconnected.signal]);
+    const cases = useWandbox
+      ? await Promise.all(inputs.map((input, index) => runWandbox(code, input, tests?.[index], signal)))
+      : (await execute(code, inputs, signal)).map((result, index) => verdict(result, tests?.[index]));
     if (user && tests) record(user.id, randomUUID(), topicId, "practice", cases.filter(item=>item.status==="ok").length, cases.length);
     reply(response, 200, "application/json", JSON.stringify({ cases, account: user && tests ? snapshot(user) : undefined }));
   } catch (error) {
@@ -162,7 +186,7 @@ async function compiler(request, response) {
     if (error instanceof RequestError) throw error;
     throw new RequestError(503, timeout.aborted
       ? "Сервис компиляции не ответил вовремя. Попробуй ещё раз."
-      : "Сервис компиляции недоступен. Проверь подключение сервера к Judge0.");
+      : "Сервис компиляции недоступен. Проверь подключение сервера к сервису выполнения.");
   } finally {
     running--;
   }
