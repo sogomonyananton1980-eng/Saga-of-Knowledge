@@ -542,7 +542,7 @@ button:disabled {cursor:default}
 .chat-entry.user {background:#2c253b;margin-left:9%}
 .chat-entry strong {color:var(--accent-light);font-size:12px}
 .chat-entry p {font-size:14px;line-height:1.65;margin:5px 0}
-#saga-mode,#saga-query {width:100%;color:var(--text);background:#111019;border:1px solid #514968;padding:10px;border-radius:8px;font:inherit}
+#saga-dialog,#saga-query {width:100%;color:var(--text);background:#111019;border:1px solid #514968;padding:10px;border-radius:8px;font:inherit}
 #saga-share {width:auto}
 #network-banner {position:sticky;bottom:0;background:#292137;color:#eee5ff;z-index:25;padding:12px;text-align:center;font-size:14px}
 @media(max-width:850px){
@@ -556,3 +556,16 @@ button:disabled {cursor:default}
  .main-nav button {width:100%;min-height:44px;text-align:left;padding-inline:10px}
  .code-editor #line-numbers {padding-inline:5px}
 }
+
+#saga-modal .modal { width: min(100%, 680px); }
+#saga-status { color: #ffc9d4; }
+#saga-generating { color: var(--accent-light); }
+.saga-markdown h3, .saga-markdown h4, .saga-markdown h5, .saga-markdown h6 { margin: 8px 0 4px; }
+.saga-markdown ul, .saga-markdown ol { padding-inline-start: 24px; }
+.saga-markdown blockquote { margin: 6px 0; padding-inline-start: 10px; border-inline-start: 2px solid #8271ae; }
+.saga-markdown code { font-family: Consolas, monospace; color: #eadfff; }
+.saga-code { background: #101019; border-radius: 8px; padding: 9px; margin-block: 8px; min-width: 0; }
+.saga-code pre { overflow-x: auto; margin: 8px 0 0; white-space: pre; overflow-wrap: normal; }
+.saga-token { color: #c9afff; }
+.saga-comment { color: #a7bba9; }
+.chat-log { grid-template-columns: minmax(0, 1fr); }

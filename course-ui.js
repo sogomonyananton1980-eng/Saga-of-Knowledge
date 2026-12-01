@@ -558,69 +558,227 @@ document.addEventListener("DOMContentLoaded", () => {
     } else showMessage($("#quest-message"), "Ответ верный. Браузер не смог сохранить квест.", "error");
   });
 
-  const chats = new Map();
-  let chatBusy = false;
-  const chatKey = () => owner()+":"+activeTopic.id;
-  function chatHistory() {
-    if(!chats.has(chatKey())) chats.set(chatKey(),[]);
-    return chats.get(chatKey());
+﻿  let pendingChat;
+  let chatError = "";
+
+  const chatStorageKey = () => "saga_chats_v1:" + getSession()?.id;
+  function loadChats(key) {
+    try { return JSON.parse(read(key)) || { selected: 0, dialogs: [[]] }; }
+    catch { return { selected: 0, dialogs: [[]] }; }
   }
-  function renderChat() {
-    const log=$("#saga-results");
-    log.replaceChildren(...chatHistory().map(message=>{
-      const row=node("div",undefined,"chat-entry "+message.role);
-      row.append(node("strong",message.role==="user"?"Ты":"Saga · "+message.mode),node("p",message.content));
-      if(message.topic) {const link=node("a","Открыть тему →","text-link");link.href=topicURL(message.topic);row.append(link);}
-      return row;
-    }));
-    log.scrollTop=log.scrollHeight;
-  }
-  function showSaga() {
-    if(!activeTopic)return;
-    const modes=$("#saga-mode");
-    modes.replaceChildren(new Option("Справочный режим · материалы курса","reference"));
-    if(api.state.aiEnabled && getSession() && navigator.onLine) modes.add(new Option("ИИ · серверный API","ai"));
-    $("#saga-context").textContent="Текущая тема — "+activeTopic.title;
-    renderChat();openModal("saga-modal");
-  }
-  $$("[data-saga-open], #nav-saga").forEach(button=>button.addEventListener("click",showSaga));
-  $("#nav-quest").addEventListener("click",showQuest);
-  function reference(message,code,diagnostics) {
-    const query=message.toLowerCase();
-    if(code || diagnostics) {
-      if (/expected.*;|missing.*semicolon/i.test(diagnostics)) return "Компилятор ожидает точку с запятой. Посмотри на инструкцию перед указанной строкой: ошибка часто отмечается уже на следующем токене.";
-      if (/not declared|undeclared/i.test(diagnostics)) return "Имя не объявлено в текущей области видимости. Сверь написание, заголовок, пространство имён и место объявления относительно использования.";
-      if(code && !/\bmain\s*\(/.test(code)) return "В приложенном фрагменте не видно функции main(). Для запуска целой программы нужен вход int main(). Если это отдельная функция, добавь небольшой вызов из main для проверки.";
-      if(code && (code.match(/{/g)||[]).length!==(code.match(/}/g)||[]).length) return "Число открывающих и закрывающих фигурных скобок в тексте различается. Проверь границы функций и циклов. Скобки в строках и комментариях тоже могут влиять на такой простой подсчёт.";
-      if(diagnostics.includes("Превышено время")) return "Проверь, меняется ли условие завершения цикла или аргумент рекурсивного вызова. Проследи первые две итерации на минимальном входе.";
-      if(diagnostics.includes("Неправильный ответ")) return "Сравни ожидаемый и фактический вывод первого непройденного набора. Проверь граничные значения, порядок результатов и отсутствие дополнительных приглашений ввода.";
-      return "Для проверки этого фрагмента проследи значения переменных на первом наборе задачи. Затем запусти тот же ввод в компиляторе. "+activeTopic.authorNote;
+
+  function appendInline(parent, text) {
+    const tokens = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/g;
+    for (const part of text.split(tokens)) {
+      if (part.startsWith("`") && part.endsWith("`") && part.length > 2) parent.append(node("code", part.slice(1, -1)));
+      else if (part.startsWith("**") && part.endsWith("**") && part.length > 4) parent.append(node("b", part.slice(2, -2)));
+      else if (part.startsWith("*") && part.endsWith("*") && part.length > 2) parent.append(node("em", part.slice(1, -1)));
+      else {
+        const link = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(part);
+        if (!link) parent.append(document.createTextNode(part));
+        else {
+          const anchor = node("a", link[1], "text-link");
+          anchor.href = link[2];
+          anchor.target = "_blank";
+          anchor.rel = "noopener noreferrer";
+          parent.append(anchor);
+        }
+      }
     }
-    if(/подсказ|задач|практик/.test(query)) return activeTopic.authorNote+"\n\nПопробуй вручную получить ожидаемый вывод первого набора задачи, затем запиши эти действия на C++.";
-    const words=query.match(/[\p{L}\d+#]+/gu)||[];
-    const hits=topics.map(t=>[t,words.filter(w=>w.length>2).reduce((n,w)=>n+(t.title.toLowerCase().includes(w)?4:t.lecture.toLowerCase().includes(w)?1:0),0)]).sort((a,b)=>b[1]-a[1]);
-    const topic=hits[0]?.[1]>0?hits[0][0]:activeTopic;
-    return {content:topic.lecture+"\n\n"+topic.authorNote,topic};
   }
+
+  function codeBlock(source, language) {
+    const block = node("div", undefined, "saga-code");
+    const button = node("button", "Копировать код", "text-link");
+    button.type = "button";
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(source);
+        button.textContent = "Скопировано";
+      } catch {
+        button.textContent = "Не удалось скопировать";
+      }
+    });
+    const pre = node("pre");
+    const code = node("code");
+    if (!language || /^(cpp|c\+\+|c|cxx)$/i.test(language)) {
+      const tokens = /(\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|^\s*#\s*\w+|\b(?:alignas|auto|bool|break|case|char|class|const|constexpr|continue|default|delete|double|else|enum|false|float|for|if|int|long|namespace|new|nullptr|private|public|return|short|signed|sizeof|static|struct|switch|template|true|typename|unsigned|using|void|while)\b|\b\d+(?:\.\d+)?\b)/gm;
+      source.split(tokens).forEach((part, index) => {
+        if (index % 2) code.append(node("span", part, /^\s*\/\//.test(part) || part.startsWith("/*") ? "saga-comment" : "saga-token"));
+        else code.append(document.createTextNode(part));
+      });
+    } else code.textContent = source;
+    pre.append(code);
+    block.append(button, pre);
+    return block;
+  }
+
+  function renderMarkdown(text) {
+    // Ответ модели считается обычным текстом. Разметку создаём через DOM.
+    const container = node("div", undefined, "saga-markdown");
+    const lines = text.replace(/\r\n/g, "\n").split("\n");
+    let list;
+    let paragraph;
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index];
+      const fence = /^\s*(`{3,}|~{3,})\s*([^\s]*)\s*$/.exec(line);
+      const heading = /^(#{1,6})\s+(.+)$/.exec(line);
+      const item = /^\s*(?:([-+*])|(\d+)\.)\s+(.+)$/.exec(line);
+      if (!item) list = undefined;
+      if (fence || heading || item || !line.trim() || line.startsWith("> ")) paragraph = undefined;
+      if (fence) {
+        const source = [];
+        while (++index < lines.length && !(lines[index].trim().startsWith(fence[1]) && /^[`~]+$/.test(lines[index].trim()))) source.push(lines[index]);
+        container.append(codeBlock(source.join("\n"), fence[2]));
+      } else if (heading) {
+        const title = node("h" + Math.min(heading[1].length + 2, 6));
+        appendInline(title, heading[2]);
+        container.append(title);
+      } else if (item) {
+        const tag = item[1] ? "UL" : "OL";
+        if (list?.tagName !== tag) {
+          list = node(tag.toLowerCase());
+          if (item[2]) list.start = Number(item[2]);
+          container.append(list);
+        }
+        const entry = node("li");
+        appendInline(entry, item[3]);
+        list.append(entry);
+      } else if (line.startsWith("> ")) {
+        const quote = node("blockquote");
+        appendInline(quote, line.slice(2));
+        container.append(quote);
+      } else if (line.trim()) {
+        if (!paragraph) {
+          paragraph = node("p");
+          container.append(paragraph);
+        } else paragraph.append(document.createTextNode("\n"));
+        appendInline(paragraph, line);
+      }
+    }
+    return container;
+  }
+
+  function renderChat() {
+    const key = chatStorageKey();
+    const { selected, dialogs } = loadChats(key);
+    const history = dialogs[selected];
+    const log = $("#saga-results");
+    const busy = pendingChat?.key === key;
+    const selector = $("#saga-dialog");
+    selector.replaceChildren(...dialogs.map((dialog, index) => new Option(
+      dialog[0]?.message.slice(0, 48) || "Новый диалог", index, false, selected === index)));
+    selector.disabled = busy || !getSession();
+    $("#saga-new").disabled = busy || !getSession() || !history.length;
+    $("#saga-clear").disabled = busy || !getSession() || !dialogs.some(dialog => dialog.length);
+    $("#saga-context").textContent = "Текущая тема — " + activeTopic?.title;
+    log.replaceChildren();
+    for (const turn of [...history, ...(busy ? [pendingChat.turn] : [])]) {
+      const question = node("div", undefined, "chat-entry user");
+      question.append(node("strong", "Ты"), node("p", turn.message));
+      if (turn.code || turn.diagnostics) question.append(node("small", "Код и диагностика приложены"));
+      log.append(question);
+      if (turn.answer) {
+        const answer = node("div", undefined, "chat-entry assistant");
+        answer.append(node("strong", "Saga"), renderMarkdown(turn.answer));
+        log.append(answer);
+      }
+    }
+    log.scrollTop = log.scrollHeight;
+    $("#saga-generating").hidden = !busy;
+    const unavailable = !getSession() ? "Войди в аккаунт, чтобы написать Saga."
+      : !navigator.onLine ? "Для общения с Saga нужно подключение к интернету." : "";
+    const status = $("#saga-status");
+    status.textContent = chatError || unavailable;
+    status.hidden = !status.textContent;
+    $$("#saga-search button").forEach(button => { button.disabled = Boolean(pendingChat || unavailable); });
+  }
+
+  function showSaga() {
+    if (!activeTopic) return;
+    chatError = "";
+    renderChat();
+    openModal("saga-modal");
+  }
+
+  function saveChats(key, chats) {
+    if (write(key, JSON.stringify(chats))) return true;
+    chatError = "Браузер не смог сохранить диалог.";
+    return false;
+  }
+
+  $("#saga-dialog").addEventListener("change", event => {
+    const key = chatStorageKey(), chats = loadChats(key);
+    chats.selected = Number(event.target.value);
+    chatError = "";
+    saveChats(key, chats);
+    renderChat();
+  });
+  $("#saga-new").addEventListener("click", () => {
+    const key = chatStorageKey(), chats = loadChats(key);
+    chats.dialogs = [...chats.dialogs, []];
+    chats.selected = chats.dialogs.length - 1;
+    chatError = "";
+    saveChats(key, chats);
+    renderChat();
+    $("#saga-query").focus();
+  });
+  $("#saga-clear").addEventListener("click", () => {
+    if (!window.confirm("Удалить все диалоги Saga в этом браузере?")) return;
+    chatError = "";
+    saveChats(chatStorageKey(), { selected: 0, dialogs: [[]] });
+    renderChat();
+  });
+  $$("[data-saga-open], #nav-saga").forEach(button => button.addEventListener("click", showSaga));
+  $("#nav-quest").addEventListener("click", showQuest);
+
   async function sendChat(message) {
-    if(chatBusy || !message.trim())return;
-    const history=chatHistory(), context=activeTopic;
-    const mode=$("#saga-mode").value, share=$("#saga-share").checked;
-    const code=share?$("#compiler-code").value:"",diagnostics=share?$("#compiler-console").textContent:"";
-    const previous=history.slice(-6).map(({role,content})=>({role,content}));
-    history.push({role:"user",content:message});renderChat();
-    $("#saga-query").value="";
-    chatBusy=true;$("#saga-search button").disabled=true;
+    if (pendingChat || !message.trim() || !getSession() || !navigator.onLine) return;
+    const key = chatStorageKey(), chats = loadChats(key);
+    const history = chats.dialogs[chats.selected];
+    const share = $("#saga-share").checked;
+    const turn = {
+      message,
+      code: share ? $("#compiler-code").value.slice(0, 12000) : "",
+      diagnostics: share ? $("#compiler-console").textContent.slice(0, 4000) : ""
+    };
+    // В запрос уходят последние успешные реплики. Ограничение учитывает UTF-8 и JSON.
+    const historyForRequest = history.slice(-4);
+    const payload = { topic: activeTopic.id, ...turn, history: historyForRequest };
+    while (historyForRequest.length && new TextEncoder().encode(JSON.stringify(payload)).length > 96 * 1024) historyForRequest.shift();
+    pendingChat = { key, turn };
+    chatError = "";
+    renderChat();
+    const query = $("#saga-query");
+    const draft = query.value;
     try {
-      const reply=mode==="ai" ? (await api.request("assistant",{topic:context.id,message,code,diagnostics,history:previous})).answer : reference(message,code,diagnostics);
-      history.push({role:"assistant",mode:mode==="ai"?"ИИ":"справочник",...(typeof reply==="string"?{content:reply}:reply)});
-    } catch(error){history.push({role:"assistant",mode:"состояние сервиса",content:error.message});}
-    finally {chatBusy=false;$("#saga-search button").disabled=false;if(context===activeTopic) renderChat();}
+      turn.answer = (await api.request("assistant", payload)).answer;
+      history.push(turn);
+      saveChats(key, chats);
+      if (chatStorageKey() === key && query.value === draft && draft.trim() === message) query.value = "";
+    } catch (error) {
+      if (chatStorageKey() === key) chatError = error.status ? error.message : "Не удалось связаться с сервером Saga. Проверь соединение и повтори запрос.";
+    } finally {
+      pendingChat = undefined;
+      renderChat();
+    }
   }
-  $("#saga-search").addEventListener("submit",event=>{event.preventDefault();sendChat($("#saga-query").value.trim());});
-  $("#saga-hint").addEventListener("click",()=>sendChat("Дай подсказку к текущей задаче."));
+  $("#saga-search").addEventListener("submit", event => {
+    event.preventDefault();
+    sendChat($("#saga-query").value.trim());
+  });
+  $("#saga-hint").addEventListener("click", () => sendChat("Дай подсказку к текущей задаче."));
+  for (const event of ["online", "offline"]) {
+    window.addEventListener(event, () => { if (activeTopic) renderChat(); });
+  }
   document.addEventListener("saga:identity", () => {
-    if (activeTopic) resetLearningForms();
+    if (activeTopic) {
+      resetLearningForms();
+      chatError = "";
+      $("#saga-query").value = "";
+      $("#saga-share").checked = false;
+      renderChat();
+    }
     updateProgress();
   });
   document.addEventListener("saga:stats", updateProgress);

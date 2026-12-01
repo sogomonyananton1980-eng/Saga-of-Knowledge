@@ -264,8 +264,15 @@
       <p class="eyebrow">ПОМОЩНИК ПО КУРСУ</p>
       <h2 id="saga-title">Saga</h2>
       <p class="modal-subtitle" id="saga-context"></p>
-      <label for="saga-mode">Режим ответа</label><select id="saga-mode"><option value="reference">Справочный режим · материалы курса</option></select>
+      <label for="saga-dialog">Диалог</label>
+      <select id="saga-dialog"></select>
+      <div class="lesson-actions">
+        <button class="button button-ghost" type="button" id="saga-new">Новый диалог</button>
+        <button class="button button-ghost" type="button" id="saga-clear">Очистить историю</button>
+      </div>
       <div class="chat-log" id="saga-results" role="log" aria-live="polite"></div>
+      <p id="saga-generating" role="status" hidden>Saga готовит ответ…</p>
+      <p id="saga-status" role="status" hidden></p>
       <form id="saga-search" class="saga-search"><label for="saga-query">Сообщение</label><textarea id="saga-query" rows="3" maxlength="3000" required></textarea>
       <label><input type="checkbox" id="saga-share"> Приложить код редактора и диагностику</label>
       <div class="lesson-actions"><button class="button button-primary" type="submit">Отправить</button><button class="button button-ghost" type="button" id="saga-hint">Подсказка к задаче</button></div></form>

@@ -1,3 +1,4 @@
+import "./env.mjs";
 import { randomUUID } from "node:crypto";
 import { accounts, identity, record, snapshot } from "./accounts.mjs";
 import { aiEnabled, tutor } from "./tutor.mjs";
@@ -170,6 +171,7 @@ async function compiler(request, response) {
 const server = createServer({ requestTimeout: 45000, headersTimeout: 10000 }, async (request, response) => {
   try {
     const path = new URL(request.url, "http://localhost").pathname;
+    if (/(?:^|\/)(?:\.|%2e)env(?:[./]|%2e|$)/i.test(path)) throw new RequestError(404, "Страница не найдена.");
     if(path.startsWith("/api/") && path!=="/api/compiler") {
       const action=path.slice(5);
       const method=action==="session" ? "GET" : "POST";
@@ -178,7 +180,13 @@ const server = createServer({ requestTimeout: 45000, headersTimeout: 10000 }, as
       if(request.headers["sec-fetch-site"]==="cross-site" || (origin && (!URL.canParse(origin)||new URL(origin).host!==request.headers.host))) throw new RequestError(403,"Запрос с другого сайта.");
       const body=method==="GET"?{}:await readBody(request);
       if (!body || typeof body!=="object" || Array.isArray(body)) throw new RequestError(400,"Неверный запрос.");
-      const result=action==="assistant"?await tutor(identity(request),body,topics):await accounts(action,request,response,body,topics);
+      if (action === "assistant") {
+        const disconnected = new AbortController();
+        response.once("close", () => disconnected.abort());
+        const result = await tutor(identity(request), body, topics, disconnected.signal);
+        return reply(response, 200, "application/json", JSON.stringify(result));
+      }
+      const result = await accounts(action,request,response,body,topics);
       return reply(response,200,"application/json",JSON.stringify({...result, aiEnabled}));
     }
     const api = path === "/api/compiler";
@@ -192,6 +200,7 @@ const server = createServer({ requestTimeout: 45000, headersTimeout: 10000 }, as
       : file === "/course.json" ? courseSource : await readFile(new URL("." + file, import.meta.url));
     reply(response, file === route ? 200 : 404, files.get(file), body);
   } catch (error) {
+    if (response.destroyed) return;
     const status = error.status || 500;
     const message = error.status ? error.message : "Ошибка сервера.";
     reply(response, status, "application/json", JSON.stringify({ error: message }));
