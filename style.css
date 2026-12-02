@@ -472,9 +472,6 @@ button.program-card { color: inherit; font: inherit; text-align: left; cursor: p
   .menu-toggle span { width: 18px; height: 1px; background: var(--text); }
   .site-header { min-height: 72px; gap: 8px; }
   .site-header .menu-toggle { order: 1; }
-  .main-nav { display: none; position: absolute; top: calc(100% + 4px); left: 0; right: 0; flex-direction: column; gap: 0; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: #151620; }
-  .main-nav.open { display: flex; }
-  .main-nav a { display: flex; align-items: center; min-height: 44px; padding-inline: 10px; }
   .header-link, .user-chip { min-height: 44px; }
 }
 @media (max-width: 420px) {
@@ -554,8 +551,28 @@ button:disabled {cursor:default}
  .outline-toggle {display:inline-flex;width:100%;margin-bottom:12px}
  #study-space:not(.outline-open) #program {display:none}
  .studying .study-columns #program {position:static;max-height:50vh;margin-bottom:14px}
- .main-nav:not(.open) {display:none}
- .main-nav button {width:100%;min-height:44px;text-align:left;padding-inline:10px}
+ .main-nav {
+   display: none;
+   position: absolute;
+   top: calc(100% + 4px);
+   inset-inline: 0;
+   grid-template-columns: repeat(2, minmax(0, 1fr));
+   grid-auto-rows: 1fr;
+   gap: 4px;
+   padding: 8px;
+   border: 1px solid var(--line);
+   border-radius: 12px;
+   background: #151620;
+ }
+ .main-nav.open { display: grid; }
+ .main-nav > :is(a, button) {
+   display: grid;
+   place-items: center;
+   align-self: stretch;
+   min-height: 44px;
+   padding: 4px 8px;
+   text-align: center;
+ }
  .code-editor #line-numbers {padding-inline:5px}
 }
 
