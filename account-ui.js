@@ -18,7 +18,7 @@ window.accountStore = (() => {
   let revision=0;
   function apply(result) {
     revision++;
-    const changed=state.user?.id!==result.user?.id;
+    const changed=state.user?.id!==result.user?.id || state.user?.email!==result.user?.email;
     state={...result,aiEnabled:result.aiEnabled ?? state.aiEnabled};
     try {localStorage.setItem(cacheKey,JSON.stringify(state));} catch {}
     document.dispatchEvent(new Event(changed?"saga:identity":"saga:stats"));
@@ -41,22 +41,28 @@ window.accountStore = (() => {
     syncing=true;
     try {
       const id=state.user.id;
-      while(state.user?.id===id) {
-        const key=Object.keys(localStorage).find(k=>k.startsWith("saga_pending:"+id+":"));
+      const email=state.user.email;
+      const prefix=pendingPrefix(state.user);
+      while(state.user?.id===id && state.user.email===email) {
+        const key=Object.keys(localStorage).find(k=>k.startsWith(prefix));
         if(!key) break;
         const item=JSON.parse(localStorage.getItem(key));
-        if(!item || state.user?.id!==id) continue;
+        if(!item || item.owner!==id || item.ownerEmail!==email) break;
         const updated=await request("activity",item);
         localStorage.removeItem(key);
         if(updated.progress?.some(r=>r.topic===item.topic && r.kind===item.kind && r.ratio>=(item.kind==="quiz"?0.8:1))) localStorage.removeItem("saga_course_v1:"+encodeURIComponent(updated.user.email)+":pending-pass:"+item.kind+":"+item.topic);
-        if(state.user?.id===id) apply(updated);
+        if(state.user?.id===id && state.user.email===email) apply(updated);
       }
     } finally {syncing=false;}
   }
+  // После смены базы старый числовой id может принадлежать другому студенту.
+  function pendingPrefix(user) {
+    return "saga_pending:"+user.id+":"+encodeURIComponent(user.email)+":";
+  }
   function enqueue(topic,kind,answers) {
     const event=crypto.randomUUID();
-    const item={event,topic,kind,answers,owner:state.user.id};
-    localStorage.setItem("saga_pending:"+item.owner+":"+event,JSON.stringify(item));
+    const item={event,topic,kind,answers,owner:state.user.id,ownerEmail:state.user.email};
+    localStorage.setItem(pendingPrefix(state.user)+event,JSON.stringify(item));
     sync().catch(()=>{});
   }
   window.addEventListener("online",refresh);

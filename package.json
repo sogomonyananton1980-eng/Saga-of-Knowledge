@@ -1,0 +1,15 @@
+{
+  "name": "saga-of-knowledge",
+  "private": true,
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test tests/storage.test.mjs",
+    "test:turso": "node tests/storage.test.mjs --turso"
+  },
+  "engines": {
+    "node": "24.x"
+  },
+  "dependencies": {
+    "@libsql/client": "0.18.0"
+  }
+}

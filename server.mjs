@@ -33,7 +33,7 @@ class RequestError extends Error {
 function reply(response, status, type, body) {
   response.writeHead(status, {
     "Content-Type": `${type}; charset=utf-8`,
-    "Cache-Control": "no-cache",
+    "Cache-Control": response.req.url.startsWith("/api/") ? "private, no-store" : "no-cache",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "same-origin"
   });
@@ -127,20 +127,65 @@ function verdict(result, test) {
 }
 
 async function runWandbox(code, stdin, test, signal) {
+  const payload = JSON.stringify({ compiler: "gcc-13.2.0", options: "c++17", "compiler-option-raw": divisionChecks.join("\n"), code, stdin, save: false });
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await wandboxAttempt(payload, test, signal);
+    } catch (error) {
+      // Повторяем только сбой транспорта или песочницы, с общим дедлайном исходного запроса.
+      signal.throwIfAborted();
+      const pause = error instanceof TypeError && error.cause ? 500 : error.retryDelay;
+      if (attempt !== 0 || !Number.isFinite(pause) || pause > 3000) throw error;
+      await delay(pause, undefined, { signal });
+    }
+  }
+}
+
+function temporaryWandboxFailure(pause = 500) {
+  const error = new RequestError(503, "Wandbox временно недоступен. Повтори запуск позже.");
+  error.retryDelay = pause;
+  return error;
+}
+
+async function wandboxAttempt(payload, test, signal) {
   const response = await fetch("https://wandbox.org/api/compile.json", {
     method: "POST", redirect: "error", signal,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ compiler: "gcc-13.2.0", options: "c++17", "compiler-option-raw": divisionChecks.join("\n"), code, stdin, save: false })
+    headers: { "Content-Type": "application/json" }, body: payload
   });
-  if (!response.ok) throw new RequestError(response.status === 429 ? 429 : 502,
-    `Wandbox отклонил запрос (HTTP ${response.status}). Попробуй позже.`);
-  const result = await response.json();
+  if (!response.ok) {
+    await response.body?.cancel();
+    if ([408, 429, 500, 502, 503, 504].includes(response.status)) {
+      const after = response.headers.get("retry-after");
+      const pause = after && (/^\d+$/.test(after) ? Number(after) * 1000 : Date.parse(after) - Date.now());
+      throw temporaryWandboxFailure(Math.max(500, pause || 0));
+    }
+    throw new RequestError(502, `Wandbox отклонил запрос (HTTP ${response.status}).`);
+  }
+  let result;
+  try { result = await response.json(); }
+  catch (error) {
+    if (error instanceof SyntaxError) throw new RequestError(502, "Wandbox вернул некорректный ответ.");
+    throw error;
+  }
+  if (!result || ["signal", "compiler_message", "compiler_error", "compiler_output", "program_error", "program_output"]
+    .some(field => result[field] != null && typeof result[field] !== "string")) {
+    throw new RequestError(502, "Wandbox вернул некорректный результат.");
+  }
+  const diagnostic = result.compiler_message || [result.compiler_error, result.compiler_output].filter(Boolean).join("\n");
+  const stderr = result?.program_error || "";
+  // Узнаём сообщения запуска контейнера по началу строки, не по слову error в исходнике.
+  const sandboxFailure = /^(?:error:\s*)?(?:OCI runtime (?:error|create failed)|(?:crun|runc): (?:create|clone|cannot start|unable to start)|failed to create (?:container|shim task))\b/im;
+  if (sandboxFailure.test(diagnostic) || (Number(result.status) !== 0 && sandboxFailure.test(stderr))) {
+    throw temporaryWandboxFailure();
+  }
   if (!/^-?\d+$/.test(result?.status ?? "") && !result?.signal) throw new RequestError(502, "Wandbox вернул неполный результат.");
-  const diagnostic = result.compiler_message || "";
   let status = "ok";
   if (result.signal) status = /time limit|xcpu/i.test(result.signal) ? "time_limit" : "runtime_error";
-  else if (Number(result.status) !== 0) status = /error:|undefined reference|fatal error/i.test(diagnostic) ? "compile_error" : "runtime_error";
-  return compareOutput(status, result.program_output || "", result.program_error || "", [diagnostic, result.signal, !result.signal && status === "runtime_error" && `Код завершения: ${result.status}`].filter(Boolean).join("\n"), test);
+  else if (Number(result.status) !== 0) {
+    const compilerError = /^(?:[^\n]*?: )?(?:fatal )?error:|^(?:[^\n]*?ld[^\n]*?:).*undefined reference/im;
+    status = compilerError.test(diagnostic) ? "compile_error" : "runtime_error";
+  }
+  return compareOutput(status, result.program_output || "", stderr, [diagnostic, result.signal, !result.signal && status === "runtime_error" && `Код завершения: ${result.status}`].filter(Boolean).join("\n"), test);
 }
 
 function compareOutput(status, output, stderr, diagnostic, test) {
@@ -178,7 +223,7 @@ function diagnose(item, code) {
 }
 
 async function compiler(request, response) {
-  const user = identity(request);
+  const user = await identity(request);
   const origin = request.headers.origin;
   if ((origin && (!URL.canParse(origin) || new URL(origin).host !== request.headers.host)) ||
       request.headers["sec-fetch-site"] === "cross-site") {
@@ -204,8 +249,8 @@ async function compiler(request, response) {
       ? await Promise.all(inputs.map((input, index) => runWandbox(code, input, tests?.[index], signal)))
       : (await execute(code, inputs, signal)).map((result, index) => verdict(result, tests?.[index]));
     for (const item of cases) diagnose(item, code);
-    if (user && tests) record(user.id, randomUUID(), topicId, "practice", cases.filter(item=>item.status==="ok").length, cases.length);
-    reply(response, 200, "application/json", JSON.stringify({ cases, account: user && tests ? snapshot(user) : undefined }));
+    if (user && tests) await record(user.id, randomUUID(), topicId, "practice", cases.filter(item=>item.status==="ok").length, cases.length);
+    reply(response, 200, "application/json", JSON.stringify({ cases, account: user && tests ? await snapshot(user) : undefined }));
   } catch (error) {
     if (disconnected.signal.aborted) return;
     if (error instanceof RequestError) throw error;
@@ -213,6 +258,7 @@ async function compiler(request, response) {
       ? "Сервис компиляции не ответил вовремя. Попробуй ещё раз."
       : "Сервис компиляции недоступен. Проверь подключение сервера к сервису выполнения.");
   } finally {
+    disconnected.abort();
     running--;
   }
 }
@@ -223,6 +269,9 @@ const server = createServer({ requestTimeout: 45000, headersTimeout: 10000 }, as
     if (/(?:^|\/)(?:\.|%2e)env(?:[./]|%2e|$)/i.test(path)) throw new RequestError(404, "Страница не найдена.");
     if(path.startsWith("/api/") && path!=="/api/compiler") {
       const action=path.slice(5);
+      if (action === "session" && /^[0-9a-f]{40}$/.test(process.env.RENDER_GIT_COMMIT || "")) {
+        response.setHeader("X-Saga-Revision", process.env.RENDER_GIT_COMMIT);
+      }
       const method=action==="session" ? "GET" : "POST";
       if(request.method!==method) throw new RequestError(405,"Метод не поддерживается.");
       const origin=request.headers.origin;
@@ -232,7 +281,7 @@ const server = createServer({ requestTimeout: 45000, headersTimeout: 10000 }, as
       if (action === "assistant") {
         const disconnected = new AbortController();
         response.once("close", () => disconnected.abort());
-        const result = await tutor(identity(request), body, topics, disconnected.signal);
+        const result = await tutor(await identity(request), body, topics, disconnected.signal);
         return reply(response, 200, "application/json", JSON.stringify(result));
       }
       const result = await accounts(action,request,response,body,topics);
@@ -256,7 +305,8 @@ const server = createServer({ requestTimeout: 45000, headersTimeout: 10000 }, as
   }
 });
 
-server.listen(Number(process.env.PORT || 8080), process.env.SAGA_HOST || "127.0.0.1", () => {
+const defaultHost = process.env.RENDER === "true" ? "0.0.0.0" : "127.0.0.1";
+server.listen(Number(process.env.PORT || 8080), process.env.SAGA_HOST || defaultHost, () => {
   const { address, port } = server.address();
   console.log(`Saga of Knowledge: http://${address}:${port}`);
 });
