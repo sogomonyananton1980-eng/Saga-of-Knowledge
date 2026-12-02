@@ -8,6 +8,7 @@ document.addEventListener("DOMContentLoaded", () => {
   let activeTopic;
   let activeQuest;
   let activeRun;
+  let failedRun;
   let offlineReady = false;
 
   const node = (tag, text, className) => {
@@ -234,6 +235,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function resetLearningForms() {
     stopRun();
+    clearDiagnosis();
     renderQuiz();
     $("#compiler-code").value = read(progressKey(activeTopic, "draft")) ?? starterCode;
     $("#compiler-stdin").value = read(progressKey(activeTopic, "stdin")) ?? "";
@@ -252,6 +254,7 @@ document.addEventListener("DOMContentLoaded", () => {
       $("#lesson-title").textContent = topic.title;
       $("#lesson-text").textContent = topic.lecture;
       $("#lesson-note").textContent = topic.authorNote;
+      $("#lesson-study-notes").replaceChildren(...(topic.studyNotes || []).map(text => node("p", text)));
       $("#practice-statement").textContent = topic.practice.statement;
       $("#example-stdin").textContent = topic.example.stdin || "Без ввода";
       $("#example-stdout").textContent = topic.example.stdout || "Пустой вывод";
@@ -385,6 +388,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     const topic = activeTopic;
     const run = new AbortController();
+    clearDiagnosis();
     activeRun = run;
     syncNetworkUI();
     $("#compiler-console").textContent = "";
@@ -403,15 +407,28 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!Array.isArray(cases) || cases.length !== expectedCount || cases.some((item) => !compilerLabels[item?.status])) {
         throw new Error("Сервер компиляции вернул неполный результат.");
       }
-      $("#compiler-console").textContent = cases.map((item, index) => {
+      const reports = cases.map((item, index) => {
         const label = mode === "practice" ? `Набор ${index + 1}. ` : "";
         const lines = [label + compilerLabels[item.status]];
+        if (item.line) lines.push("Строка, указанная компилятором: " + item.line);
+        if (item.explanation) lines.push(item.explanation);
         if (item.status === "wrong_answer") lines.push(`Ввод:\n${item.input || "(пусто)"}`, `Ожидалось:\n${item.expected || "(пусто)"}`);
         if (item.stdout || item.status === "ok" || item.status === "wrong_answer") lines.push(`Вывод:\n${item.stdout || "(пусто)"}`);
         if (item.stderr) lines.push(`Диагностика программы:\n${item.stderr}`);
         if (item.diagnostic) lines.push(item.diagnostic);
         return lines.join("\n");
-      }).join("\n\n");
+      });
+      $("#compiler-console").textContent = reports.join("\n\n");
+      const failed = cases.findIndex(item => ["compile_error", "runtime_error", "time_limit", "wrong_answer"].includes(item.status));
+      if (failed >= 0) {
+        failedRun = { code, stdin: mode === "practice" ? topic.practice.tests[failed].stdin : stdin, diagnostics: reports[failed] };
+        $("#compiler-explain").hidden = false;
+        const line = cases[failed].line;
+        if (line && $("#compiler-code").value === code) {
+          $("#highlighted-code").style.setProperty("--error-offset", (line - 1) + "lh");
+          $("#highlighted-code").classList.add("has-error-line");
+        }
+      }
       const successes = cases.filter((item) => item.status === "ok").length;
       if (mode === "practice") {
         const all = successes === cases.length;
@@ -435,6 +452,17 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  function clearDiagnosis() {
+    failedRun = null;
+    $("#compiler-explain").hidden = true;
+    $("#highlighted-code").classList.remove("has-error-line");
+  }
+
+  $("#compiler-explain").addEventListener("click", () => {
+    if (!failedRun) return;
+    showSaga();
+    sendChat("Разбери ошибку этого запуска на русском языке. Объясни диагностику и предложи способ исправления.", failedRun);
+  });
   $("#run-example").addEventListener("click", () => runCompiler("run", activeTopic.example.code, activeTopic.example.stdin, true));
   $("#compiler-run").addEventListener("click", () => runCompiler("run", $("#compiler-code").value, $("#compiler-stdin").value));
   $("#compiler-form").addEventListener("submit", (event) => {
@@ -453,7 +481,8 @@ document.addEventListener("DOMContentLoaded", () => {
     $(".code-input pre").scrollLeft=input.scrollLeft;
     $("#line-numbers").scrollTop=input.scrollTop;
   }
-  $("#compiler-code").addEventListener("input",paintEditor);
+  $("#compiler-code").addEventListener("input", () => { clearDiagnosis(); paintEditor(); });
+  $("#compiler-stdin").addEventListener("input", clearDiagnosis);
   $("#compiler-code").addEventListener("scroll",()=>{
     const input=$("#compiler-code");
     $(".code-input pre").scrollTop=input.scrollTop;
@@ -686,6 +715,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const history = dialogs[selected];
     const log = $("#saga-results");
     const busy = pendingChat?.key === key;
+    $("#compiler-explain").disabled = Boolean(pendingChat);
     const selector = $("#saga-dialog");
     selector.replaceChildren(...dialogs.map((dialog, index) => new Option(
       dialog[0]?.message.slice(0, 48) || "Новый диалог", index, false, selected === index)));
@@ -753,7 +783,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $$("[data-saga-open], #nav-saga").forEach(button => button.addEventListener("click", showSaga));
   $("#nav-quest").addEventListener("click", showQuest);
 
-  async function sendChat(message) {
+  async function sendChat(message, attachment) {
     if (pendingChat || !message.trim() || !getSession() || !navigator.onLine) return;
     const key = chatStorageKey(), chats = loadChats(key);
     const history = chats.dialogs[chats.selected];
@@ -761,7 +791,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const turn = {
       message,
       code: share ? $("#compiler-code").value.slice(0, 12000) : "",
-      diagnostics: share ? $("#compiler-console").textContent.slice(0, 4000) : ""
+      diagnostics: share ? $("#compiler-console").textContent.slice(0, 4000) : "",
+      ...attachment
     };
     // В запрос уходят последние успешные реплики. Ограничение учитывает UTF-8 и JSON.
     const historyForRequest = history.slice(-4);

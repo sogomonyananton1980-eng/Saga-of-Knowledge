@@ -18,6 +18,7 @@ const judgeURL = (process.env.JUDGE0_URL || "https://ce.judge0.com").replace(/\/
 const useWandbox = judgeURL === "https://ce.judge0.com" && !process.env.JUDGE0_AUTH_TOKEN;
 const language = Number(process.env.JUDGE0_CPP_LANGUAGE_ID || 105);
 const authToken = process.env.JUDGE0_AUTH_TOKEN;
+const divisionChecks = ["-fsanitize=integer-divide-by-zero", "-fno-sanitize-recover=integer-divide-by-zero"];
 const resultFields = "token,status,stdout,stderr,compile_output,message";
 const limit = 96 * 1024;
 let running = 0;
@@ -39,16 +40,16 @@ function reply(response, status, type, body) {
   response.end(body);
 }
 
-async function readBody(request) {
+async function readBody(request, byteLimit = limit) {
   if (request.headers["content-type"]?.split(";")[0].trim() !== "application/json") {
     throw new RequestError(415, "Ожидается запрос JSON.");
   }
-  if (Number(request.headers["content-length"]) > limit) throw new RequestError(413, "Запрос слишком большой.");
+  if (Number(request.headers["content-length"]) > byteLimit) throw new RequestError(413, "Запрос слишком большой.");
   const chunks = [];
   let size = 0;
   for await (const chunk of request.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size > limit) {
+    if (size > byteLimit) {
       request.resume();
       throw new RequestError(413, "Запрос слишком большой.");
     }
@@ -83,7 +84,7 @@ async function execute(code, inputs, signal) {
   const submissions = inputs.map((input) => ({
     // В изолятор передаются только код и ввод. Флаги, лимиты и доступ к сети задаёт сервер.
     language_id: language,
-    compiler_options: "-std=c++17",
+    compiler_options: ["-std=c++17", ...divisionChecks].join(" "),
     source_code: Buffer.from(code).toString("base64"),
     stdin: Buffer.from(input).toString("base64"),
     enable_network: false,
@@ -122,14 +123,14 @@ function verdict(result, test) {
   const status = id === 3 ? "ok" : id === 5 ? "time_limit" : id === 6 ? "compile_error"
     : (id >= 7 && id <= 12) || id === 14 ? "runtime_error" : "service_error";
   return compareOutput(status, decode(result.stdout), decode(result.stderr),
-    decode(result.compile_output) || decode(result.message), test);
+    [decode(result.compile_output), decode(result.message), status === "runtime_error" && result.status.description].filter(Boolean).join("\n"), test);
 }
 
 async function runWandbox(code, stdin, test, signal) {
   const response = await fetch("https://wandbox.org/api/compile.json", {
     method: "POST", redirect: "error", signal,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ compiler: "gcc-13.2.0", options: "c++17", code, stdin, save: false })
+    body: JSON.stringify({ compiler: "gcc-13.2.0", options: "c++17", "compiler-option-raw": divisionChecks.join("\n"), code, stdin, save: false })
   });
   if (!response.ok) throw new RequestError(response.status === 429 ? 429 : 502,
     `Wandbox отклонил запрос (HTTP ${response.status}). Попробуй позже.`);
@@ -139,7 +140,7 @@ async function runWandbox(code, stdin, test, signal) {
   let status = "ok";
   if (result.signal) status = /time limit|xcpu/i.test(result.signal) ? "time_limit" : "runtime_error";
   else if (Number(result.status) !== 0) status = /error:|undefined reference|fatal error/i.test(diagnostic) ? "compile_error" : "runtime_error";
-  return compareOutput(status, result.program_output || "", result.program_error || "", diagnostic || result.signal || "", test);
+  return compareOutput(status, result.program_output || "", result.program_error || "", [diagnostic, result.signal, !result.signal && status === "runtime_error" && `Код завершения: ${result.status}`].filter(Boolean).join("\n"), test);
 }
 
 function compareOutput(status, output, stderr, diagnostic, test) {
@@ -151,6 +152,29 @@ function compareOutput(status, output, stderr, diagnostic, test) {
     diagnostic: diagnostic.slice(0, 6000),
     ...(test && status === "wrong_answer" && { input: test.stdin, expected: test.stdout })
   };
+}
+
+function diagnose(item, code) {
+  if (!["compile_error", "runtime_error"].includes(item.status)) return;
+  const compilation = item.status === "compile_error";
+  const report = compilation ? item.diagnostic : item.stderr;
+  const location = compilation
+    ? /^(?:\.\/)?(?:prog\.cc|main\.cpp|source\.cpp):(\d+)(?::\d+)?: (?:fatal )?error: (.+)$/m
+    : /^(?:\.\/)?(?:prog\.cc|main\.cpp|source\.cpp):(\d+)(?::\d+)?: runtime error: (.+)$/m;
+  const match = report.match(location);
+  const detail = match?.[2] || "";
+  const line = Number(match?.[1]);
+  // Директивы препроцессора могут перенумеровать строки исходного файла.
+  if (line > 0 && line <= code.split("\n").length && !/^\s*#\s*(?:line\b|\d)/m.test(code)) item.line = line;
+  if (!compilation && detail === "division by zero") {
+    item.explanation = "При целочисленном делении или вычислении остатка делитель оказался равен нулю.";
+  } else if (compilation && /expected .*['‘];['’]/.test(detail)) {
+    item.explanation = "Синтаксическая ошибка. Компилятор ожидал точку с запятой. Проверь указанное место и конец предыдущей инструкции.";
+  } else if (compilation && /was not declared in this scope/.test(detail)) {
+    item.explanation = "Компилятор не нашёл объявление имени в этой области видимости. Проверь написание имени и место объявления.";
+  } else if (!compilation && !detail) {
+    item.explanation = "Программа аварийно завершилась. Точную причину по сообщению среды выполнения определить нельзя.";
+  }
 }
 
 async function compiler(request, response) {
@@ -179,6 +203,7 @@ async function compiler(request, response) {
     const cases = useWandbox
       ? await Promise.all(inputs.map((input, index) => runWandbox(code, input, tests?.[index], signal)))
       : (await execute(code, inputs, signal)).map((result, index) => verdict(result, tests?.[index]));
+    for (const item of cases) diagnose(item, code);
     if (user && tests) record(user.id, randomUUID(), topicId, "practice", cases.filter(item=>item.status==="ok").length, cases.length);
     reply(response, 200, "application/json", JSON.stringify({ cases, account: user && tests ? snapshot(user) : undefined }));
   } catch (error) {
@@ -202,7 +227,7 @@ const server = createServer({ requestTimeout: 45000, headersTimeout: 10000 }, as
       if(request.method!==method) throw new RequestError(405,"Метод не поддерживается.");
       const origin=request.headers.origin;
       if(request.headers["sec-fetch-site"]==="cross-site" || (origin && (!URL.canParse(origin)||new URL(origin).host!==request.headers.host))) throw new RequestError(403,"Запрос с другого сайта.");
-      const body=method==="GET"?{}:await readBody(request);
+      const body=method==="GET"?{}:await readBody(request, action === "assistant" ? 512 * 1024 : limit);
       if (!body || typeof body!=="object" || Array.isArray(body)) throw new RequestError(400,"Неверный запрос.");
       if (action === "assistant") {
         const disconnected = new AbortController();

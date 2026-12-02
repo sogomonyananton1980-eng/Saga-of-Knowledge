@@ -530,6 +530,8 @@ button:disabled {cursor:default}
 .code-editor #line-numbers {padding:12px 8px;text-align:right;overflow:hidden;color:#9691a7;background:#171521;user-select:none}
 .code-input {position:relative;min-width:0;min-height:0}
 .code-input pre,.compiler-form .code-input textarea {position:absolute;inset:0;width:100%;height:100%;padding:12px;border:none;border-radius:0;box-sizing:border-box;scrollbar-gutter:stable}
+#compiler-explain[hidden] { display: none; }
+#highlighted-code.has-error-line { display: block; min-width: 100%; width: max-content; background: linear-gradient(#ac39495c, #ac39495c) 0 var(--error-offset) / 100% 1lh no-repeat; }
 .code-input pre {overflow:hidden;pointer-events:none}
 .compiler-form .code-input textarea {color:transparent;background:transparent;caret-color:white;resize:none;outline:0;overflow:auto;-webkit-text-fill-color:transparent}
 .code-input textarea::selection {background:#a899fc55}
@@ -587,3 +589,5 @@ button:disabled {cursor:default}
   #saga-modal .modal { padding: 24px 16px max(16px, env(safe-area-inset-bottom)); }
   .saga-copy { min-height: 40px; min-width: 40px; justify-content: center; }
 }
+
+#lesson-study-notes p { margin-top: .9em; }
