@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 328" role="img" aria-labelledby="title description">
+  <title id="title">Быстрая сортировка</title>
+  <desc id="description">Из исходного участка выбирают опорное значение. После разделения двумя индексами сортировку повторяют для двух частей.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto" viewBox="0 0 7 7">
+      <path d="M1 1 6 3.5 1 6" fill="none" stroke="#b6a7ff" stroke-width="1.2"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="358" height="326" rx="15" fill="#11131a" stroke="#38354b"/>
+  <g fill="#201e31" stroke="#6b5b9e">
+    <rect x="44" y="19" width="272" height="43" rx="9"/>
+    <rect x="44" y="84" width="272" height="43" rx="9"/>
+    <rect x="25" y="150" width="310" height="74" rx="9"/>
+    <rect x="19" y="256" width="151" height="52" rx="9"/>
+    <rect x="190" y="256" width="151" height="52" rx="9"/>
+  </g>
+  <g fill="none" stroke="#b6a7ff" stroke-width="2" marker-end="url(#arrow)">
+    <path d="M180 63V83"/><path d="M180 128V149"/>
+    <path d="M180 225V239H94V255"/><path d="M180 225V239H266V255"/>
+  </g>
+  <g fill="#f1edfc" text-anchor="middle" font-family="system-ui,sans-serif" font-size="16">
+    <text x="180" y="46">Исходный участок [left, right]</text>
+    <text x="180" y="111">Выбрать опорное значение pivot</text>
+    <text x="180" y="179">Разделить двумя индексами</text>
+    <text x="94" y="278">Левая часть</text><text x="266" y="278">Правая часть</text>
+  </g>
+  <g fill="#d0c8ff" text-anchor="middle" font-family="system-ui,sans-serif" font-size="14">
+    <text x="180" y="203">i →    обмен при i ≤ j    ← j</text>
+    <text x="94" y="298">[left, j]</text><text x="266" y="298">[i, right]</text>
+  </g>
+</svg>

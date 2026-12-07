@@ -1,4 +1,6 @@
 import { openDatabase } from "./database.mjs";
+import { localDemo } from "./env.mjs";
+import { curatedQuestOn } from "./daily-quests.mjs";
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 
@@ -25,7 +27,7 @@ export async function identity(req) {
   return first("SELECT u.id,u.email,u.name FROM sessions s JOIN users u ON u.id=s.uid WHERE s.token=? AND expires>?", digest(cookieToken(req)), Date.now());
 }
 function cookie(res, token, age) {
-  const secure = process.env.RENDER === "true" || process.env.SAGA_SECURE_COOKIE === "1";
+  const secure = !localDemo && (process.env.RENDER === "true" || process.env.SAGA_SECURE_COOKIE === "1");
   res.setHeader("Set-Cookie", `saga_sid=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${secure ? "; Secure" : ""}`);
 }
 const loginAttempts = new Map();
@@ -54,19 +56,31 @@ const progressSQL = "SELECT topic,kind,MAX(score*1.0/total) AS ratio FROM activi
 async function progress(uid) {
   return rows(progressSQL, uid);
 }
-async function daily(uid, topics) {
+export async function daily(uid, topics, quests) {
   const day = dayOf();
   let task = await first("SELECT * FROM quests WHERE uid=? AND day=?", uid,day);
   if (!task) {
-    const studied = new Set((await progress(uid)).map(entry=>entry.topic));
-    const pool = [...topics.values()].filter(topic=>studied.has(topic.id));
-    if (!pool.length) pool.push(topics.values().next().value);
-    const n = Math.floor(Date.parse(day)/86400000);
-    const topic = pool[n % pool.length];
-    await write("INSERT OR IGNORE INTO quests(uid,day,topic,question) VALUES(?,?,?,?)", uid,day,topic.id,n%topic.quiz.length);
+    const planned = curatedQuestOn(day, quests);
+    if (planned) {
+      // Отрицательные номера закреплены за авторскими квестами. Старые индексы вопросов остаются действительными.
+      await write("INSERT OR IGNORE INTO quests(uid,day,topic,question) VALUES(?,?,?,?)", uid,day,planned.topicId,planned.slot);
+    } else {
+      const studied = new Set((await progress(uid)).map(entry=>entry.topic));
+      const pool = [...topics.values()].filter(topic=>studied.has(topic.id));
+      if (!pool.length) pool.push(topics.values().next().value);
+      const n = Math.floor(Date.parse(day)/86400000);
+      const topic = pool[n % pool.length];
+      await write("INSERT OR IGNORE INTO quests(uid,day,topic,question) VALUES(?,?,?,?)", uid,day,topic.id,n%topic.quiz.length);
+    }
     task = await first("SELECT * FROM quests WHERE uid=? AND day=?", uid,day);
   }
   return task;
+}
+export async function recordQuest(uid, task) {
+  await db.batch([
+    { sql: "UPDATE quests SET done=1 WHERE uid=? AND day=?", args: [uid,task.day] },
+    activityStatement(uid,"quest:"+task.day,task.topic,"quest",1,1,task.day)
+  ], "write");
 }
 export async function snapshot(user) {
   if (!user) return {user:null};
@@ -84,7 +98,7 @@ export async function snapshot(user) {
   while(days.has(new Date(date).toISOString().slice(0,10))) { streak++; date-=86400000; }
   return {user, progress:results,history,quests,xp:quests.length*25,streak};
 }
-export async function accounts(path, req, res, body, topics) {
+export async function accounts(path, req, res, body, topics, quests) {
   let user = await identity(req);
   if (path === "session") return snapshot(user);
   if (path === "logout") {
@@ -127,22 +141,31 @@ export async function accounts(path, req, res, body, topics) {
     await write("UPDATE users SET name=? WHERE id=?", user.name,user.id);
   } else if(path==="activity") {
     const topic=topics.get(body.topic);
-    if(!topic || !["quiz","theory"].includes(body.kind) || body.owner!==user.id || body.ownerEmail!==user.email) fail(400,"Неверная тема или аккаунт.");
+    if(!topic || !["quiz","theory","practice"].includes(body.kind) || body.owner!==user.id || body.ownerEmail!==user.email) fail(400,"Неверная тема или аккаунт.");
     if(body.kind==="quiz") {
-      if(!/^[a-f0-9-]{36}$/.test(body.event || "") || !Array.isArray(body.answers) || body.answers.length!==topic.quiz.length ||
+      if(!/^[a-f0-9-]{36}$/.test(body.event || "") || !Array.isArray(body.answers) ||
+        ![topic.quiz.length, topic.legacyQuizLength].includes(body.answers.length) ||
         body.answers.some((a,i)=>!Number.isInteger(a)||a<0||a>=topic.quiz[i].options.length)) fail(400,"Некорректные ответы.");
-      await record(user.id,"quiz:"+body.event,topic.id,"quiz",body.answers.filter((a,i)=>topic.quiz[i].correctIndex===a).length,topic.quiz.length);
+      await record(user.id,"quiz:"+body.event,topic.id,"quiz",body.answers.filter((a,i)=>topic.quiz[i].correctIndex===a).length,body.answers.length);
+    } else if (body.kind === "practice") {
+      if (topic.practice.type !== "theory" || body.answers !== true) fail(400, "Подтверди самопроверку по эталонному ответу.");
+      await record(user.id, "self-check:" + topic.id, topic.id, "practice", 1, 1);
     } else await record(user.id,"theory:"+topic.id,topic.id,"theory",1,1);
   } else if(path==="quest") {
-    return daily(user.id,topics);
+    const task = await daily(user.id, topics, quests);
+    const quest = quests.find(item => item.slot === task.question);
+    return quest ? { ...task, questId: quest.id } : task;
   } else if(path==="quest-answer") {
-    const task=await daily(user.id,topics);
+    const task=await daily(user.id,topics,quests);
     if(body.day!==task.day) fail(409,"Начался новый день. Открой новый квест.");
-    if(topics.get(task.topic).quiz[task.question].correctIndex!==body.answer) fail(422,"Попробуй ещё раз или вернись к лекции.");
-    await db.batch([
-      { sql: "UPDATE quests SET done=1 WHERE uid=? AND day=?", args: [user.id,task.day] },
-      activityStatement(user.id,"quest:"+task.day,task.topic,"quest",1,1,task.day)
-    ], "write");
+    const quest = quests.find(item => item.slot === task.question);
+    if (quest) {
+      if (quest.id !== body.questId) fail(409, "Открой актуальное задание дня.");
+      if (quest.type !== "theory" || body.confirmed !== true) fail(422, "Выполни самопроверку или проверь код компилятором.");
+    } else if (topics.get(task.topic).quiz[task.question].correctIndex !== body.answer) {
+      fail(422, "Попробуй ещё раз или вернись к лекции.");
+    }
+    await recordQuest(user.id, task);
   } else fail(404,"Маршрут не найден.");
   return snapshot(user);
 }

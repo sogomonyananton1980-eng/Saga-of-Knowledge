@@ -8,6 +8,8 @@ window.accountStore = (() => {
     localStorage.removeItem("saga_session");
   } catch {}
   const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("saga-account") : null;
+  // На loopback браузер может обращаться к локальному серверу при отключённом интернете.
+  const canReachServer = () => navigator.onLine || ["localhost", "127.0.0.1"].includes(location.hostname);
   async function request(path, body) {
     const response = await fetch("/api/"+path, {method:body?"POST":"GET",cache:"no-store",
       headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined});
@@ -19,12 +21,12 @@ window.accountStore = (() => {
   function apply(result) {
     revision++;
     const changed=state.user?.id!==result.user?.id || state.user?.email!==result.user?.email;
-    state={...result,aiEnabled:result.aiEnabled ?? state.aiEnabled};
+    state={...result,aiEnabled:result.aiEnabled ?? state.aiEnabled,localDemo:result.localDemo ?? state.localDemo};
     try {localStorage.setItem(cacheKey,JSON.stringify(state));} catch {}
     document.dispatchEvent(new Event(changed?"saga:identity":"saga:stats"));
   }
   async function refresh() {
-    if (!navigator.onLine) return;
+    if (!canReachServer()) return;
     const current=revision;
     try {
       const result=await request("session");
@@ -32,12 +34,12 @@ window.accountStore = (() => {
       document.querySelector("#server-notice").hidden=true;
       await sync();
     } catch {
-      if(navigator.onLine) document.querySelector("#server-notice").hidden=false;
+      if(canReachServer()) document.querySelector("#server-notice").hidden=false;
     }
   }
   let syncing=false;
   async function sync() {
-    if(syncing || !state.user || !navigator.onLine) return;
+    if(syncing || !state.user || !canReachServer()) return;
     syncing=true;
     try {
       const id=state.user.id;
@@ -68,5 +70,5 @@ window.accountStore = (() => {
   window.addEventListener("online",refresh);
   window.addEventListener("focus",refresh);
   channel?.addEventListener("message",refresh);
-  return {get state(){return state;},request,apply,refresh,enqueue,notify(){channel?.postMessage("refresh");}};
+  return {get state(){return state;},canReachServer,request,apply,refresh,enqueue,notify(){channel?.postMessage("refresh");}};
 })();

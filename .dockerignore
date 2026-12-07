@@ -1,0 +1,26 @@
+# В контекст сборки входят только файлы, необходимые для запуска.
+# .env, .git, локальные базы, резервные копии и секреты исключены.
+**
+!package.json
+!package-lock.json
+!server.mjs
+!env.mjs
+!accounts.mjs
+!database.mjs
+!tutor.mjs
+!local-compiler.mjs
+!daily-quests.mjs
+!russian_trusted_root_ca.pem
+!index.html
+!404.html
+!offline.html
+!style.css
+!script.js
+!account-ui.js
+!course-ui.js
+!sw.js
+!course.json
+!fonts/
+!fonts/**
+!diagrams/
+!diagrams/**

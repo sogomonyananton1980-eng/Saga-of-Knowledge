@@ -6,9 +6,7 @@
   <meta name="description" content="Saga of Knowledge — образовательная платформа для последовательного изучения C++ с лекциями, практикой и ежедневными квестами.">
   <title>Saga of Knowledge — изучай C++</title>
   <link rel="icon" href="data:,">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="fonts/fonts.css" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -86,7 +84,7 @@
 
     <div id="study-space" hidden>
       <div class="study-top"><div><a href="#home">← Главная</a><h1 id="study-title">Обучение</h1></div>
-        <div class="study-completion"><span id="study-progress">Загрузка курса…</span><progress id="study-meter" max="56" value="0"></progress></div></div>
+        <div class="study-completion"><span id="study-progress">Загрузка курса…</span><progress id="study-meter" value="0"></progress></div></div>
       <button type="button" class="button button-ghost outline-toggle" aria-expanded="false" aria-controls="program">Оглавление курса</button>
       <div class="study-columns">
     <aside class="program-section" id="program">
@@ -104,18 +102,26 @@
           <h2 id="lesson-title" tabindex="-1"></h2>
           <nav class="lesson-jumps" aria-label="Разделы урока">
             <a href="#lesson-theory">Теория</a><a href="#lesson-example">Пример</a>
-            <a href="#lesson-quiz">Тест</a><a href="#lesson-practice">Практика и компилятор</a>
+            <a href="#lesson-quiz">Тест</a><a href="#lesson-practice" id="practice-link">Практика и компилятор</a>
           </nav>
           <button class="button button-ghost" id="lesson-saga" type="button" data-saga-open>Помощь Saga</button>
         </header>
         <section id="lesson-theory" class="lesson-block" aria-labelledby="theory-title">
           <h3 id="theory-title">Теория</h3>
           <div class="lesson-prose" id="lesson-text"></div>
+          <figure class="lesson-diagram" id="lesson-diagram" hidden>
+            <img id="diagram-image" alt="">
+            <figcaption class="lesson-support" id="diagram-caption"></figcaption>
+          </figure>
           <aside class="author-note"><h4>Авторский разбор</h4><p id="lesson-note"></p><div id="lesson-study-notes"></div></aside>
           <button class="button button-ghost" type="button" id="theory-read">Отметить теорию прочитанной</button>
         </section>
         <section id="lesson-example" class="lesson-block" aria-labelledby="example-title">
           <h3 id="example-title">Пример кода</h3>
+          <div class="example-choice" id="example-choice" hidden>
+            <label for="example-select">Пример</label>
+            <select id="example-select"></select>
+          </div>
           <pre class="lecture-code"><code id="example-code"></code></pre>
           <details class="practice-cases">
             <summary>Вход и ожидаемый вывод примера</summary>
@@ -132,7 +138,7 @@
         </section>
         <section class="lesson-block" id="lesson-quiz" aria-labelledby="quiz-title">
           <h3 id="quiz-title">Контрольный тест</h3>
-          <p class="lesson-support" id="quiz-description">Для зачёта нужно ответить правильно на 4 вопроса из 5.</p>
+          <p class="lesson-support" id="quiz-description"></p>
           <form id="quiz-form" aria-describedby="quiz-description">
             <div id="quiz-questions"></div>
             <div class="lesson-actions">
@@ -145,6 +151,15 @@
         <section class="lesson-block" id="lesson-practice" aria-labelledby="practice-title">
           <h3 id="practice-title">Практика и компилятор C++17</h3>
           <p class="lesson-prose" id="practice-statement"></p>
+          <div id="practice-self-check" hidden>
+            <details class="practice-cases" id="practice-review">
+              <summary>Показать эталонный ответ</summary>
+              <p class="lesson-prose" id="practice-answer"></p>
+            </details>
+            <button type="button" class="button button-primary" id="practice-confirm" disabled>Сверил ответ</button>
+            <p class="form-message" id="practice-message" role="status"></p>
+          </div>
+          <div id="practice-code">
           <details class="practice-cases">
             <summary id="practice-cases-title">Наборы проверки</summary>
             <div id="practice-cases"></div>
@@ -165,6 +180,7 @@
           <p id="compiler-status" class="form-message" role="status"></p>
           <pre id="compiler-console" class="compiler-console" aria-labelledby="console-title" tabindex="0"></pre>
           <button type="button" class="button button-ghost" id="compiler-explain" hidden>Разобрать ошибку с Saga</button>
+          </div>
         </section>
         <footer class="lesson-navigation">
           <button class="button button-ghost" type="button" id="lesson-prev">← Предыдущая тема</button>
@@ -251,7 +267,7 @@
       <p id="quest-reward">Награда за квест дня — 25 XP.</p>
       <form id="quest-form">
         <div id="quest-question"></div>
-        <button class="button button-primary" type="submit">Проверить ответ</button>
+        <button class="button button-primary" type="submit" id="quest-submit">Проверить ответ</button>
       </form>
       <p class="form-message" id="quest-message" role="status"></p>
       <ol id="quest-history" class="history-list"></ol>
@@ -283,6 +299,6 @@
   <aside id="network-banner" hidden role="status">Офлайн · теория и тесты доступны. Для компиляции, входа и ИИ нужно соединение. <button id="network-retry" type="button">Проверить связь</button></aside>
   <script src="account-ui.js"></script>
   <script src="script.js"></script>
-  <script src="course-ui.js"></script>
+  <script type="module" src="course-ui.js"></script>
 </body>
 </html>

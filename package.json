@@ -4,6 +4,8 @@
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test tests/storage.test.mjs",
+    "test:local": "node --test tests/local-demo.test.mjs",
+    "test:full": "npm test && npm run test:local && playwright test",
     "test:turso": "node tests/storage.test.mjs --turso"
   },
   "engines": {
@@ -11,5 +13,8 @@
   },
   "dependencies": {
     "@libsql/client": "0.18.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
   }
 }

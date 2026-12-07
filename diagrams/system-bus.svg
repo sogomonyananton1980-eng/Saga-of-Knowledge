@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 315" role="img" aria-labelledby="title description">
+  <title id="title">Системная магистраль</title>
+  <desc id="description">Пример чтения из памяти. Адрес и сигнал чтения идут от процессора к памяти, данные возвращаются. Контроллер ввода-вывода подключён к линиям магистрали.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto" viewBox="0 0 7 7">
+      <path d="M1 1 6 3.5 1 6" fill="none" stroke="context-stroke" stroke-width="1.2"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="358" height="313" rx="15" fill="#11131a" stroke="#38354b"/>
+  <g fill="#201e31" stroke="#6b5b9e">
+    <rect x="16" y="21" width="113" height="44" rx="8"/><rect x="232" y="21" width="112" height="44" rx="8"/>
+    <rect x="52" y="247" width="256" height="48" rx="8"/>
+  </g>
+  <path d="M63 66V203M297 66V203M180 203V246" fill="none" stroke="#77738b" stroke-width="2"/>
+  <g fill="none" stroke-width="2" marker-end="url(#arrow)">
+    <path d="M63 102H297" stroke="#b6a7ff"/>
+    <path d="M63 152H297" stroke="#b0b8d5"/>
+    <path d="M297 203H63" stroke="#91dacb"/>
+  </g>
+  <g fill="#11131a">
+    <rect x="126" y="79" width="108" height="20"/><rect x="96" y="128" width="168" height="20"/>
+    <rect x="123" y="179" width="114" height="20"/>
+  </g>
+  <g font-family="system-ui,sans-serif" text-anchor="middle" fill="#f1edfc" font-size="16">
+    <text x="72" y="49">Процессор</text><text x="288" y="49">Память</text>
+    <text x="180" y="95" fill="#d0c8ff">Адрес</text>
+    <text x="180" y="145" fill="#d3daef">Управление: чтение</text>
+    <text x="180" y="195" fill="#a9e5d8">Данные</text>
+    <text x="180" y="277">Контроллер ввода-вывода</text>
+  </g>
+  <path d="M297 102h23v101h-23m0-51h23m0 51v25H180" fill="none" stroke="#77738b" stroke-width="1.4" stroke-dasharray="4 4"/>
+</svg>

@@ -1,4 +1,4 @@
-import "./env.mjs";
+import { localDemo } from "./env.mjs";
 import { createClient } from "@libsql/client";
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -18,8 +18,8 @@ export function cloudClient() {
 }
 
 export async function openDatabase() {
-  const hosted = process.env.RENDER === "true";
-  const remote = hosted || process.env.TURSO_DATABASE_URL || process.env.TURSO_AUTH_TOKEN;
+  const requireTurso = process.env.RENDER === "true" || process.env.SAGA_REQUIRE_TURSO === "1";
+  const remote = !localDemo && (requireTurso || process.env.TURSO_DATABASE_URL || process.env.TURSO_AUTH_TOKEN);
   let client;
   if (remote) {
     client = cloudClient();

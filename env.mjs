@@ -6,3 +6,6 @@ try {
 } catch (error) {
   if (error.code !== "ENOENT") throw error;
 }
+
+export const localDemo = process.env.RENDER !== "true" && process.env.SAGA_LOCAL_DEMO === "1";
+export const offlineDemo = localDemo && process.env.SAGA_OFFLINE === "1";

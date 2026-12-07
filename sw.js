@@ -1,10 +1,14 @@
 // Курс и интерфейс кешируются одним набором. Запросы компилятора всегда идут по сети.
 const CACHE_PREFIX = `saga-offline:${self.registration.scope}:`;
-const CACHE_NAME = `${CACHE_PREFIX}v10`;
+const CACHE_NAME = `${CACHE_PREFIX}v13`;
 const scope = new URL(self.registration.scope);
 const indexURL = new URL("index.html", scope).href;
 const errorURL = new URL("404.html", scope).href;
-const assetURLs = ["account-ui.js","offline.html","style.css", "script.js", "course-ui.js", "course.json"].map((path) => new URL(path, scope).href);
+const assetURLs = ["account-ui.js","offline.html","style.css", "script.js", "course-ui.js", "course.json", "daily-quests.mjs",
+  ...["quick-sort", "von-neumann", "system-bus", "x86-registers", "instruction-cycle"].map(name => `diagrams/${name}.svg`),
+  "fonts/fonts.css", ...["dm-sans-latin", "dm-sans-latin-ext", "manrope-cyrillic", "manrope-cyrillic-ext",
+    "manrope-greek", "manrope-vietnamese", "manrope-latin", "manrope-latin-ext"].map(name => `fonts/${name}.woff2`)
+].map((path) => new URL(path, scope).href);
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {

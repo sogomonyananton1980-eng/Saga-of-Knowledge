@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 344" role="img" aria-labelledby="title description">
+  <title id="title">Цикл выполнения машинной команды</title>
+  <desc id="description">Выборка команды, декодирование, получение операндов, исполнение и запись результата, обновление счётчика команд и переход к новой выборке.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto" viewBox="0 0 7 7">
+      <path d="M1 1 6 3.5 1 6" fill="none" stroke="#b6a7ff" stroke-width="1.2"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="358" height="342" rx="15" fill="#11131a" stroke="#38354b"/>
+  <g fill="#201e31" stroke="#6b5b9e">
+    <rect x="20" y="18" width="288" height="44" rx="9"/><rect x="20" y="84" width="288" height="44" rx="9"/>
+    <rect x="20" y="150" width="288" height="44" rx="9"/><rect x="20" y="216" width="288" height="44" rx="9"/>
+    <rect x="20" y="282" width="288" height="44" rx="9"/>
+  </g>
+  <g fill="none" stroke="#b6a7ff" stroke-width="2" marker-end="url(#arrow)">
+    <path d="M164 63V83"/><path d="M164 129V149"/><path d="M164 195V215"/><path d="M164 261V281"/>
+    <path d="M309 304H329Q342 304 342 291V53Q342 40 329 40H309"/>
+  </g>
+  <g fill="#f1edfc" font-family="system-ui,sans-serif" font-size="15" text-anchor="middle">
+    <text x="164" y="45">Выборка команды</text>
+    <text x="164" y="111">Декодирование</text>
+    <text x="164" y="177">Получение операндов</text>
+    <text x="164" y="243">Исполнение и запись результата</text>
+    <text x="164" y="309">Обновление счётчика команд</text>
+  </g>
+</svg>

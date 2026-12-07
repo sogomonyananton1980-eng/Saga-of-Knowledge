@@ -1,12 +1,21 @@
+import { curatedQuestOn } from "./daily-quests.mjs";
+
 document.addEventListener("DOMContentLoaded", () => {
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
   const { getSession, openModal, closeModal, showMessage } = window.sagaShell;
+  const plural = new Intl.PluralRules("ru");
+  const countLabel = (count, forms) => `${count} ${forms[plural.select(count)]}`;
   const starterCode = "#include <iostream>\n\nint main() {\n    // Напиши решение здесь.\n    return 0;\n}\n";
   let modules = [];
   let topics = [];
+  let dailyQuests = [];
+  let courseStatus = "";
+  let examples = [];
   let activeTopic;
   let activeQuest;
+  let openingQuest = false;
+  let checkingQuest = false;
   let activeRun;
   let failedRun;
   let offlineReady = false;
@@ -97,6 +106,7 @@ document.addEventListener("DOMContentLoaded", () => {
     $("#dashboard-progress-text").textContent = `Пройдено ${topicCount} из ${topics.length} микротем (${percent}%).`;
     $("#hero-start-label").textContent = topicCount === 0 ? "Начать обучение" : topicCount === topics.length ? "Повторить курс" : "Продолжить обучение";
     $("#study-progress").textContent = `${topicCount} из ${topics.length} тем · ${percent}%`;
+    $("#study-meter").max = topics.length;
     $("#study-meter").value = topicCount;
     const stats=api.state;
     $("#profile-summary").textContent = `${topicCount} из ${topics.length} тем · ${stats.xp||0} XP · серия дней обучения: ${stats.streak||0}`;
@@ -135,6 +145,10 @@ document.addEventListener("DOMContentLoaded", () => {
       $("#theory-read").textContent=studied ? "Теория прочитана ✓" : "Отметить теорию прочитанной";
       $("#lesson-state").textContent+=" · теория "+(studied?"✓":"—");
       $("#lesson-state").classList.toggle("done", quiz && practice);
+      if (activeTopic.practice.type === "theory") {
+        $("#practice-confirm").disabled = practice || !$("#practice-review").open;
+        $("#practice-confirm").textContent = practice ? "Самопроверка зачтена ✓" : "Сверил ответ";
+      }
     }
     $("#quest-card-status").textContent = (getSession()?api.state.quests?.some(q=>q.day===new Date(Date.now()+10800000).toISOString().slice(0,10)):read(questOfDay().key)) ? "Квест на сегодня выполнен." : "Открыть задание дня.";
   }
@@ -173,6 +187,8 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function renderQuiz() {
+    const count = activeTopic.quiz.length;
+    $("#quiz-description").textContent = `Для зачёта ответь правильно минимум на ${Math.ceil(count * 0.8)} из ${count} вопросов.`;
     $("#quiz-questions").replaceChildren(...activeTopic.quiz.map((question, index) =>
       questionField(question, "question-" + index, (index + 1) + ". ")
     ));
@@ -189,10 +205,10 @@ document.addEventListener("DOMContentLoaded", () => {
       Number(answers.get("question-" + index)) === question.correctIndex
     );
     const score = correct.filter(Boolean).length;
-    const success = score >= 4;
+    const success = score / correct.length >= 0.8;
     const saved = saveStudy(activeTopic,"quiz",activeTopic.quiz.map((_,i)=>Number(answers.get("question-"+i))),success);
     const result = $("#quiz-result");
-    const headline = node("h4", `${score} / 5 · ${success ? (saved ? "Тест зачтён" : "Проходной балл") : "Попробуй ещё раз"}`);
+    const headline = node("h4", `${score} / ${correct.length} · ${success ? (saved ? "Тест зачтён" : "Проходной балл") : "Попробуй ещё раз"}`);
     const summary = node("p", success
       ? (saved ? "Результат сохранён." : "Браузер не смог сохранить результат. Попробуй ещё раз.")
       : passed(activeTopic, "quiz") ? "Ранее полученный зачёт сохранён." : "Разбери ответы ниже и повтори попытку.");
@@ -216,17 +232,48 @@ document.addEventListener("DOMContentLoaded", () => {
     $("#quiz-form input").focus();
   });
 
-  function renderCases(topic) {
-    $("#practice-cases-title").textContent = `Наборы проверки (${topic.practice.tests.length})`;
-    const cases = topic.practice.tests.map((test, index) => {
-      const item = node("div", undefined, "practice-case");
-      item.append(node("strong", `Набор ${index + 1}`), node("span", "Ввод"),
-        node("pre", test.stdin || "Без ввода"), node("span", "Ожидаемый вывод"), node("pre", test.stdout || "Пустой вывод"));
-      return item;
-    });
-    $("#practice-cases").replaceChildren(...cases);
-    $("#practice-cases").closest("details").open = false;
+  function testCase(test, index) {
+    const item = node("div", undefined, "practice-case");
+    item.append(node("strong", `Набор ${index + 1}`), node("span", "Ввод"),
+      node("pre", test.stdin || "Без ввода"), node("span", "Ожидаемый вывод"), node("pre", test.stdout || "Пустой вывод"));
+    return item;
   }
+
+  function renderPractice(topic) {
+    const theory = topic.practice.type === "theory";
+    $("#practice-title").textContent = theory ? "Теоретическая практика" : "Практика и компилятор C++17";
+    $("#practice-link").textContent = theory ? "Самопроверка" : "Практика и компилятор";
+    $("#practice-code").hidden = theory;
+    $("#practice-self-check").hidden = !theory;
+    $("#practice-statement").textContent = topic.practice.statement;
+    if (theory) {
+      $("#practice-answer").textContent = topic.practice.answer;
+    } else {
+      $("#practice-cases-title").textContent = `Наборы проверки (${topic.practice.tests.length})`;
+      $("#practice-cases").replaceChildren(...topic.practice.tests.map(testCase));
+      $("#practice-cases").closest("details").open = false;
+    }
+  }
+
+  const selectedExample = () => examples[$("#example-select").selectedIndex];
+  function renderExample() {
+    const example = selectedExample();
+    if (!example) return;
+    $("#example-stdin").textContent = example.stdin || "Без ввода";
+    $("#example-stdout").textContent = example.stdout || "Пустой вывод";
+    $("#example-stdin").closest("details").open = false;
+    showMessage($("#copy-message"), "");
+    highlight(example.code);
+  }
+  $("#example-select").addEventListener("change", renderExample);
+
+  $("#practice-review").addEventListener("toggle", updateProgress);
+  $("#practice-confirm").addEventListener("click", () => {
+    if (activeTopic?.practice.type !== "theory" || !$("#practice-review").open || passed(activeTopic, "practice")) return;
+    const saved = saveStudy(activeTopic, "practice", true, true);
+    showMessage($("#practice-message"), saved ? "Самопроверка сохранена." : "Не удалось сохранить самопроверку.", saved ? "" : "error");
+    updateProgress();
+  });
 
   function stopRun() {
     activeRun?.abort();
@@ -241,6 +288,8 @@ document.addEventListener("DOMContentLoaded", () => {
     $("#compiler-stdin").value = read(progressKey(activeTopic, "stdin")) ?? "";
     paintEditor();
     $("#compiler-console").textContent = "";
+    $("#practice-review").open = false;
+    showMessage($("#practice-message"), "");
     showMessage($("#compiler-status"), "");
     showMessage($("#copy-message"), "");
     syncNetworkUI();
@@ -253,19 +302,27 @@ document.addEventListener("DOMContentLoaded", () => {
       $("#lesson-position").textContent = `${modules[topic.moduleIndex].title} · тема ${index + 1} из ${topics.length}`;
       $("#lesson-title").textContent = topic.title;
       $("#lesson-text").textContent = topic.lecture;
-      $("#lesson-note").textContent = topic.authorNote;
+      $("#lesson-note").textContent = topic.authorNote || "";
+      $("#lesson-note").closest("aside").hidden = !topic.authorNote && !topic.studyNotes?.length;
       $("#lesson-study-notes").replaceChildren(...(topic.studyNotes || []).map(text => node("p", text)));
-      $("#practice-statement").textContent = topic.practice.statement;
-      $("#example-stdin").textContent = topic.example.stdin || "Без ввода";
-      $("#example-stdout").textContent = topic.example.stdout || "Пустой вывод";
-      $("#example-stdin").closest("details").open = false;
+      $("#lesson-diagram").hidden = !topic.diagram;
+      if (topic.diagram) {
+        $("#diagram-image").src = `diagrams/${topic.diagram.name}.svg`;
+        $("#diagram-image").alt = topic.diagram.title;
+        $("#diagram-caption").textContent = topic.diagram.description;
+      }
+      examples = topic.example ? [topic.example, ...(topic.additionalExamples || [])] : [];
+      $("#lesson-example").hidden = !examples.length;
+      $('.lesson-jumps a[href="#lesson-example"]').hidden = !examples.length;
+      $("#example-choice").hidden = examples.length < 2;
+      $("#example-select").replaceChildren(...examples.map(example => new Option(example.title || "Шаги и реализация", "")));
+      renderExample();
       $("#lectures").hidden = false;
       $("#lectures").classList.add("is-visible");
       $("#lesson-prev").disabled = index === 0;
       $("#lesson-next").disabled = index === topics.length - 1;
       $(`[data-module="${modules[topic.moduleIndex].id}"]`).open = true;
-      highlight(topic.example.code);
-      renderCases(topic);
+      renderPractice(topic);
       resetLearningForms();
       updateProgress();
     }
@@ -281,6 +338,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!topic) return;
     const hash = topicURL(topic);
     if (location.hash !== hash) history.pushState(null, "", hash);
+    $("#course-status").textContent = courseStatus;
     workspace();
     displayTopic(topic, true);
   }
@@ -303,9 +361,16 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   function followRoute(focus = true) {
     workspace();
+    if (location.hash === "#compiler" && !activeTopic?.example) {
+      displayTopic(topics.find(topic => topic.example), false);
+      return;
+    }
     const id = location.hash.startsWith("#topic/") ? location.hash.slice(7) : "";
     const topic = topics.find((item) => item.id === id);
-    if (topic) displayTopic(topic, focus);
+    if (topic) {
+      $("#course-status").textContent = courseStatus;
+      displayTopic(topic, focus);
+    }
     else if (id) {
       history.replaceState(null, "", "#program");
       $("#course-status").textContent = "Тема по этой ссылке не найдена. Выбери тему в оглавлении.";
@@ -338,11 +403,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
   $("#copy-example").addEventListener("click", async () => {
     const topic = activeTopic;
+    const example = selectedExample();
+    if (!example) return;
     try {
-      await navigator.clipboard.writeText(topic.example.code);
-      if (activeTopic === topic) showMessage($("#copy-message"), "Код скопирован.");
+      await navigator.clipboard.writeText(example.code);
+      if (activeTopic === topic && selectedExample() === example) showMessage($("#copy-message"), "Код скопирован.");
     } catch {
-      if (activeTopic !== topic) return;
+      if (activeTopic !== topic || selectedExample() !== example) return;
       const range = document.createRange();
       range.selectNodeContents($("#example-code"));
       const selection = window.getSelection();
@@ -367,10 +434,23 @@ document.addEventListener("DOMContentLoaded", () => {
     runtime_error: "Ошибка выполнения", service_error: "Ошибка сервиса компиляции"
   };
 
+  function compilerReport(item, label = "") {
+    const lines = [label + compilerLabels[item.status]];
+    if (item.line) lines.push("Строка, указанная компилятором: " + item.line);
+    if (item.explanation) lines.push(item.explanation);
+    if (item.status === "wrong_answer") lines.push(`Ввод:\n${item.input || "(пусто)"}`, `Ожидалось:\n${item.expected || "(пусто)"}`);
+    if (item.stdout || item.status === "ok" || item.status === "wrong_answer") lines.push(`Вывод:\n${item.stdout || "(пусто)"}`);
+    if (item.stderr) lines.push(`Диагностика программы:\n${item.stderr}`);
+    if (item.diagnostic) lines.push(item.diagnostic);
+    return lines.join("\n");
+  }
+
   function syncNetworkUI() {
-    const online = navigator.onLine;
+    const online = api.canReachServer();
     for (const button of $$("#run-example, #compiler-run, #compiler-check")) button.disabled = !online || Boolean(activeRun);
-    $("#compiler-hint").textContent = online
+    $("#compiler-hint").textContent = api.state.localDemo
+      ? "GCC выполняет код в локальном контейнере Docker без доступа к сети. Для зачёта используются все наборы задания."
+      : online
       ? "Для запуска код и входные данные передаются в изолированный сервис. Для зачёта используются все наборы задания."
       : "Сейчас нет сети. Лекция и тест доступны, для запуска кода нужно подключение.";
     $("#network-banner").hidden=online;
@@ -380,7 +460,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function runCompiler(mode, code, stdin, example = false) {
-    if (!navigator.onLine || activeRun) return;
+    if (!api.canReachServer() || activeRun) return;
     if (!code.trim()) {
       showMessage($("#compiler-status"), "Введи код решения.", "error");
       $("#compiler-code").focus();
@@ -407,17 +487,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!Array.isArray(cases) || cases.length !== expectedCount || cases.some((item) => !compilerLabels[item?.status])) {
         throw new Error("Сервер компиляции вернул неполный результат.");
       }
-      const reports = cases.map((item, index) => {
-        const label = mode === "practice" ? `Набор ${index + 1}. ` : "";
-        const lines = [label + compilerLabels[item.status]];
-        if (item.line) lines.push("Строка, указанная компилятором: " + item.line);
-        if (item.explanation) lines.push(item.explanation);
-        if (item.status === "wrong_answer") lines.push(`Ввод:\n${item.input || "(пусто)"}`, `Ожидалось:\n${item.expected || "(пусто)"}`);
-        if (item.stdout || item.status === "ok" || item.status === "wrong_answer") lines.push(`Вывод:\n${item.stdout || "(пусто)"}`);
-        if (item.stderr) lines.push(`Диагностика программы:\n${item.stderr}`);
-        if (item.diagnostic) lines.push(item.diagnostic);
-        return lines.join("\n");
-      });
+      const reports = cases.map((item, index) => compilerReport(item, mode === "practice" ? `Набор ${index + 1}. ` : ""));
       $("#compiler-console").textContent = reports.join("\n\n");
       const failed = cases.findIndex(item => ["compile_error", "runtime_error", "time_limit", "wrong_answer"].includes(item.status));
       if (failed >= 0) {
@@ -463,7 +533,10 @@ document.addEventListener("DOMContentLoaded", () => {
     showSaga();
     sendChat("Разбери ошибку этого запуска на русском языке. Объясни диагностику и предложи способ исправления.", failedRun);
   });
-  $("#run-example").addEventListener("click", () => runCompiler("run", activeTopic.example.code, activeTopic.example.stdin, true));
+  $("#run-example").addEventListener("click", () => {
+    const example = selectedExample();
+    if (example) runCompiler("run", example.code, example.stdin, true);
+  });
   $("#compiler-run").addEventListener("click", () => runCompiler("run", $("#compiler-code").value, $("#compiler-stdin").value));
   $("#compiler-form").addEventListener("submit", (event) => {
     event.preventDefault();
@@ -495,7 +568,7 @@ document.addEventListener("DOMContentLoaded", () => {
     $("#compiler-code").focus();
   }
   $("#editor-clear").addEventListener("click",()=>{replaceCode("");$("#compiler-console").textContent="";showMessage($("#compiler-status"),"");});
-  $("#editor-reset").addEventListener("click",()=>replaceCode(activeTopic.example.code));
+  $("#editor-reset").addEventListener("click",()=>{const example=selectedExample();if(example) replaceCode(example.code);});
   $("#network-retry").addEventListener("click",async()=>{
     try {await api.request("session");location.reload();}
     catch {$("#network-retry").textContent="Связи пока нет · повторить";}
@@ -503,13 +576,17 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function questOfDay(date = new Date()) {
     const day = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
+    const isoDay = new Date(day * 86400000).toISOString().slice(0, 10);
+    const key = prefix() + "quest:" + isoDay;
+    const label = date.toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
+    const quest = curatedQuestOn(isoDay, dailyQuests);
+    if (quest) return { quest, topic: topics.find(topic => topic.id === quest.topicId), key, date: label };
     const index = ((day % topics.length) + topics.length) % topics.length;
     const studied=topics.filter(topic=>passed(topic,"theory")||passed(topic,"quiz")||passed(topic,"practice"));
     const topic = studied.length ? studied[index % studied.length] : topics[0];
     return {
       topic, question: topic.quiz[1 + (Math.floor(day / topics.length) % 4 + 4) % 4],
-      key: prefix() + "quest:" + new Date(day * 86400000).toISOString().slice(0, 10),
-      date: date.toLocaleDateString("ru-RU", { day: "numeric", month: "long" })
+      key, date: label
     };
   }
 
@@ -527,18 +604,86 @@ document.addEventListener("DOMContentLoaded", () => {
     return keys.size;
   }
 
+  function questReview(summary, answer) {
+    const details = node("details", undefined, "practice-cases");
+    details.append(node("summary", summary), node("p", answer, "lesson-prose"));
+    return details;
+  }
+
+  function renderQuestTask(task, done) {
+    const target = $("#quest-question");
+    const submit = $("#quest-submit");
+    submit.disabled = done || checkingQuest;
+    if (!task.quest) {
+      const field = questionField(task.question, "quest-answer");
+      field.disabled = done;
+      target.replaceChildren(field);
+      submit.textContent = "Проверить ответ";
+      return;
+    }
+
+    const { quest, topic } = task;
+    target.replaceChildren(node("p", quest.task, "lesson-prose"));
+    if (quest.type === "theory") {
+      const review = questReview("Показать эталонный ответ", topic.practice.answer);
+      target.append(review);
+      submit.textContent = "Сверил ответ";
+      submit.disabled = true;
+      review.addEventListener("toggle", () => { submit.disabled = done || checkingQuest || !review.open; });
+      return;
+    }
+
+    const code = node("textarea");
+    code.id = "quest-code";
+    code.name = "quest-code";
+    code.rows = 7;
+    code.maxLength = 32768;
+    code.spellcheck = false;
+    code.required = true;
+    code.disabled = done;
+    code.value = read(progressKey(topic, "draft")) ?? "";
+    const label = node("label", "Решение на C++17");
+    label.htmlFor = code.id;
+    const cases = node("details", undefined, "practice-cases");
+    cases.append(node("summary", "Наборы проверки"), ...quest.caseIndexes.map((index, number) => testCase(topic.practice.tests[index], number)));
+    target.append(cases, label, code);
+    if (quest.review) {
+      const review = questReview("Сверить объяснение назначения шага", quest.review);
+      const confirm = node("input");
+      confirm.type = "checkbox";
+      confirm.name = "quest-confirm";
+      confirm.required = true;
+      confirm.disabled = done;
+      const row = node("label", undefined, "quest-confirm");
+      row.append(confirm, "Сверил объяснение");
+      review.append(row);
+      target.append(review);
+    }
+    const output = node("pre", undefined, "compiler-console");
+    output.id = "quest-console";
+    output.hidden = true;
+    target.append(output);
+    submit.textContent = "Проверить код";
+  }
+
   async function showQuest() {
-    if(!topics.length) return;
+    if (!topics.length || openingQuest || checkingQuest) return;
     activeQuest = questOfDay();
     if(getSession()) {
+      openingQuest = true;
       try {
         const task=await api.request("quest",{});
         const topic=topics.find(t=>t.id===task.topic);
-        activeQuest={topic,question:topic.quiz[task.question],date:task.day,server:true,done:!!task.done};
+        const quest = dailyQuests.find(item => item.id === task.questId);
+        const question = topic?.quiz[task.question];
+        if (!topic || (!quest && !question)) throw new Error("Обнови страницу, чтобы загрузить задание.");
+        activeQuest = {topic, quest, question, date:task.day, server:true, done:!!task.done};
       } catch(error) {
-        $("#quest-date").textContent="Для квеста аккаунта требуется подключение.";
+        $("#quest-date").textContent="Не удалось открыть задание дня.";
         $("#quest-form").hidden=true;$("#quest-topic").hidden=true;
         showMessage($("#quest-message"),error.message,"error");openModal("quest-modal");return;
+      } finally {
+        openingQuest = false;
       }
     }
     $("#quest-form").hidden=false;$("#quest-topic").hidden=false;
@@ -548,11 +693,8 @@ document.addEventListener("DOMContentLoaded", () => {
     updateProgress();
     $("#quest-date").textContent = `${activeQuest.date} · ${activeQuest.topic.title}`;
     $("#quest-topic").href = topicURL(activeQuest.topic);
-    const field = questionField(activeQuest.question, "quest-answer");
     const done = activeQuest.server ? activeQuest.done : Boolean(read(activeQuest.key));
-    field.disabled = done;
-    $("#quest-question").replaceChildren(field);
-    $("#quest-form button").disabled = done;
+    renderQuestTask(activeQuest, done);
     showMessage($("#quest-message"), done ? "Квест уже выполнен. Новое задание появится завтра." : "");
     openModal("quest-modal");
   }
@@ -560,31 +702,71 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#quest-open").addEventListener("click", showQuest);
   $("#quest-form").addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (!activeQuest.server && questOfDay().key !== activeQuest.key) {
-      showQuest();
+    const task = activeQuest;
+    if (!task || checkingQuest || task.done || (!task.server && read(task.key))) return;
+    if (!task.server && questOfDay().key !== task.key) {
+      await showQuest();
       showMessage($("#quest-message"), "Начался новый день. Открыли новое задание.");
       return;
     }
-    const form = event.currentTarget;
-    const answer = new FormData(form).get("quest-answer");
-    if (answer === null) return;
-    if(activeQuest.server) {
-      try {
-        api.apply(await api.request("quest-answer",{day:activeQuest.date,answer:Number(answer)}));
-        await showQuest();showMessage($("#quest-message"),"Квест выполнен · 25 XP засчитаны.");
-      } catch(error) {showMessage($("#quest-message"),error.message,"error");}
-      return;
-    }
-    const question = activeQuest.question;
-    if (Number(answer) !== question.correctIndex) {
-      showMessage($("#quest-message"), "Попробуй ещё раз или открой тему для подсказки.", "error");
-    } else if (write(activeQuest.key, "1")) {
-      $("fieldset", form).disabled = true;
-      $("button", form).disabled = true;
-      showMessage($("#quest-message"), "Квест выполнен. " + question.explanation);
+    const fields = new FormData(event.currentTarget);
+    const answer = fields.get("quest-answer");
+    const submit = $("#quest-submit");
+    checkingQuest = true;
+    submit.disabled = true;
+    try {
+      if (task.quest?.type === "coding") {
+        const code = fields.get("quest-code");
+        if (!code?.trim()) throw new Error("Введи код решения.");
+        showMessage($("#quest-message"), "Проверяем код…");
+        const { cases, account } = await api.request("compiler", {
+          mode: "quest", questId: task.quest.id, day: task.date, code, confirmed: fields.has("quest-confirm")
+        });
+        if (activeQuest !== task) return;
+        if (!Array.isArray(cases) || cases.length !== task.quest.caseIndexes.length ||
+            cases.some(item => !compilerLabels[item?.status])) {
+          throw new Error("Сервер компиляции вернул неполный результат.");
+        }
+        const output = $("#quest-console");
+        output.textContent = cases.map((item, index) => compilerReport(item, `Набор ${index + 1}. `)).join("\n\n");
+        output.hidden = false;
+        if (cases.some(item => item.status !== "ok")) {
+          throw new Error("Код не прошёл проверку. Посмотри результаты наборов.");
+        }
+        if (account && getSession()?.id === account.user.id) api.apply(account);
+      } else {
+        const confirmed = task.quest?.type === "theory" && Boolean($("#quest-question details")?.open);
+        if (task.quest && !confirmed || !task.quest && answer === null) return;
+        if (task.server) {
+          const account = await api.request("quest-answer", {
+            day: task.date, answer: Number(answer), questId: task.quest?.id, confirmed
+          });
+          if (getSession()?.id === account.user.id) api.apply(account);
+        } else if (task.question && Number(answer) !== task.question.correctIndex) {
+          throw new Error("Попробуй ещё раз или открой тему для подсказки.");
+        }
+      }
+      if (activeQuest !== task) return;
+      if (!task.server && !write(task.key, "1")) throw new Error("Браузер не смог сохранить квест.");
+      task.done = true;
+      $$("#quest-question :is(fieldset, textarea, input)").forEach(field => { field.disabled = true; });
+      const explanation = task.server ? "25 XP засчитаны." : task.question?.explanation || "";
+      showMessage($("#quest-message"), `Квест выполнен. ${explanation}`.trim());
+      const xp = api.state.xp;
+      if (task.server) {
+        const title = `${task.date} · ${task.topic.title} · +25 XP`;
+        const log = $("#quest-history");
+        if (log.firstElementChild?.textContent !== title) log.prepend(node("li", title));
+        $("#quest-reward").textContent = `Награда за квест дня — 25 XP · получено ${xp} XP`;
+      }
       $("#quest-topic").focus();
       updateProgress();
-    } else showMessage($("#quest-message"), "Ответ верный. Браузер не смог сохранить квест.", "error");
+    } catch (error) {
+      if (activeQuest === task) showMessage($("#quest-message"), error.message, "error");
+    } finally {
+      checkingQuest = false;
+      if (activeQuest === task) submit.disabled = Boolean(task.done || task.quest?.type === "theory" && !$("#quest-question details").open);
+    }
   });
 
 ﻿  let pendingChat;
@@ -731,14 +913,16 @@ document.addEventListener("DOMContentLoaded", () => {
       log.append(question);
       if (turn.answer) {
         const answer = node("div", undefined, "chat-entry assistant");
-        answer.append(node("strong", "Saga"), renderMarkdown(turn.answer));
+        answer.append(node("strong", turn.mode === "reference" ? "Saga · локальный справочный режим" : "Saga"));
+        if (turn.notice) answer.append(node("p", turn.notice));
+        answer.append(renderMarkdown(turn.answer));
         log.append(answer);
       }
     }
     log.scrollTop = log.scrollHeight;
     $("#saga-generating").hidden = !busy;
     const unavailable = !getSession() ? "Войди в аккаунт, чтобы написать Saga."
-      : !navigator.onLine ? "Для общения с Saga нужно подключение к интернету." : "";
+      : !api.canReachServer() ? "Для общения с Saga нужно подключение к интернету." : "";
     const status = $("#saga-status");
     status.textContent = chatError || unavailable;
     status.hidden = !status.textContent;
@@ -784,7 +968,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#nav-quest").addEventListener("click", showQuest);
 
   async function sendChat(message, attachment) {
-    if (pendingChat || !message.trim() || !getSession() || !navigator.onLine) return;
+    if (pendingChat || !message.trim() || !getSession() || !api.canReachServer()) return;
     const key = chatStorageKey(), chats = loadChats(key);
     const history = chats.dialogs[chats.selected];
     const share = $("#saga-share").checked;
@@ -795,7 +979,7 @@ document.addEventListener("DOMContentLoaded", () => {
       ...attachment
     };
     // В запрос уходят последние успешные реплики. Ограничение учитывает UTF-8 и JSON.
-    const historyForRequest = history.slice(-4);
+    const historyForRequest = history.filter(turn => turn.mode !== "reference").slice(-4);
     const payload = { topic: activeTopic.id, ...turn, history: historyForRequest };
     while (historyForRequest.length && new TextEncoder().encode(JSON.stringify(payload)).length > 96 * 1024) historyForRequest.shift();
     pendingChat = { key, turn };
@@ -804,7 +988,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const query = $("#saga-query");
     const draft = query.value;
     try {
-      turn.answer = (await api.request("assistant", payload)).answer;
+      const { answer, mode, notice } = await api.request("assistant", payload);
+      Object.assign(turn, { answer, mode, notice });
       history.push(turn);
       saveChats(key, chats);
       if (chatStorageKey() === key && query.value === draft && draft.trim() === message) query.value = "";
@@ -833,7 +1018,10 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     updateProgress();
   });
-  document.addEventListener("saga:stats", updateProgress);
+  document.addEventListener("saga:stats", () => {
+    updateProgress();
+    syncNetworkUI();
+  });
   window.addEventListener("storage", (event) => {
     if (event.key?.startsWith(prefix())) updateProgress();
   });
@@ -852,13 +1040,18 @@ document.addEventListener("DOMContentLoaded", () => {
         module.topics.map((topic) => ({ ...topic, moduleIndex }))
       );
       if (!index.length || new Set(index.map((topic) => topic.id)).size !== index.length ||
-          index.some((topic) => topic.quiz.length !== 5 || !topic.practice.tests.length)) {
+          index.some((topic) => topic.quiz.length < 5 || topic.quiz.length > 7 ||
+            (topic.practice.type === "theory" ? !topic.practice.answer : !topic.practice.tests?.length))) {
         throw new Error("Структура курса");
       }
       modules = course.modules;
       topics = index;
+      dailyQuests = course.dailyQuests || [];
       renderOutline();
-      $("#course-status").textContent = `${modules.length} модулей · ${topics.length} микротем · ${course.cppStandard}`;
+      const modulesCount = countLabel(modules.length, { one: "модуль", few: "модуля", many: "модулей" });
+      const topicsCount = countLabel(topics.length, { one: "микротема", few: "микротемы", many: "микротем" });
+      courseStatus = `${modulesCount} · ${topicsCount} · ${course.cppStandard}`;
+      $("#course-status").textContent = courseStatus;
       $("#quest-open").disabled = false;
       $("#saga-open").disabled = false;
       followRoute();

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { cloudClient } from "../database.mjs";
+import { clockAt } from "./clock.mjs";
 
 const course = JSON.parse(readFileSync(new URL("../course.json", import.meta.url))).modules.flatMap(m => m.topics);
 const env = { ...process.env, RENDER: "", TURSO_DATABASE_URL: "", TURSO_AUTH_TOKEN: "", PORT: "0", SAGA_HOST: "127.0.0.1" };
@@ -21,7 +22,7 @@ function serverFixture(settings) {
   return {
     setCookie(value) { cookie = value; },
     async start(changes = {}) {
-      proc = spawn(process.execPath, ["server.mjs"], { env: { ...env, ...settings, ...changes } });
+      proc = spawn(process.execPath, [clockAt(), "server.mjs"], { env: { ...env, ...settings, ...changes } });
       proc.stderr.resume();
       const signal = AbortSignal.timeout(30000);
       const data = await Promise.race([
@@ -48,8 +49,9 @@ function serverFixture(settings) {
   };
 }
 
-test("Неполная конфигурация Turso и отсутствие базы на Render останавливают запуск", () => {
-  for (const changes of [{ RENDER: "true" }, { TURSO_AUTH_TOKEN: "test" }, { TURSO_DATABASE_URL: "libsql://unused.invalid" },
+test("Неполная конфигурация Turso и отсутствие обязательной облачной базы останавливают запуск", () => {
+  for (const changes of [{ RENDER: "true" }, { SAGA_REQUIRE_TURSO: "1" },
+    { TURSO_AUTH_TOKEN: "test" }, { TURSO_DATABASE_URL: "libsql://unused.invalid" },
     { TURSO_DATABASE_URL: "http://unused.invalid", TURSO_AUTH_TOKEN: "test" }]) {
     const run = cli(["server.mjs"], changes);
     assert.equal(run.status, 1);

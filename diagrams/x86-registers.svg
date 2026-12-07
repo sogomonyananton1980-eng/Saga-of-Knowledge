@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 336" role="img" aria-labelledby="title description">
+  <title id="title">Регистры процессора 8086</title>
+  <desc id="description">Показаны регистры данных с двумя 8-битными частями, указатели и индексы, сегментные регистры, указатель команды и флаги.</desc>
+  <rect x="1" y="1" width="358" height="334" rx="15" fill="#11131a" stroke="#38354b"/>
+  <g fill="#201e31" stroke="#6b5b9e">
+    <rect x="18" y="18" width="324" height="157" rx="9"/>
+    <rect x="18" y="187" width="324" height="65" rx="9"/><rect x="18" y="264" width="324" height="54" rx="9"/>
+  </g>
+  <g fill="#d0c8ff" font-family="system-ui,sans-serif" font-size="14">
+    <text x="34" y="41">Данные (16 бит)</text>
+    <text x="133" y="63">Старшие 8 бит</text><text x="238" y="63">Младшие 8 бит</text>
+    <text x="34" y="211">Указатели и индексы</text><text x="209" y="211">Сегменты</text>
+  </g>
+  <path d="M30 70H330M30 95H330M30 118H330M30 141H330M112 70V165M225 70V165M193 197V242" fill="none" stroke="#595071"/>
+  <g fill="#f1edfc" font-family="monospace" font-size="16">
+    <text x="44" y="90">AX</text><text x="168" y="90">AH</text><text x="277" y="90">AL</text>
+    <text x="44" y="113">BX</text><text x="168" y="113">BH</text><text x="277" y="113">BL</text>
+    <text x="44" y="136">CX</text><text x="168" y="136">CH</text><text x="277" y="136">CL</text>
+    <text x="44" y="159">DX</text><text x="168" y="159">DH</text><text x="277" y="159">DL</text>
+    <text x="34" y="235">SP BP SI DI</text><text x="209" y="235">CS DS SS ES</text>
+    <text x="34" y="295">IP</text><text x="209" y="295">FLAGS</text>
+  </g>
+  <g fill="#d0c8ff" font-family="system-ui,sans-serif" font-size="13">
+    <text x="60" y="295">адрес команды</text><text x="267" y="295">флаги</text>
+  </g>
+</svg>

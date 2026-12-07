@@ -16,8 +16,15 @@ document.addEventListener("DOMContentLoaded", () => {
     modal.setAttribute("aria-hidden", "false");
     document.body.classList.add("modal-open");
     modal.querySelector(".modal").scrollTop = 0;
-    modal.querySelector("[data-close-modal]").focus();
     $$("body > header, body > main, body > footer").forEach((element) => { element.inert = true; });
+    const closeButton = modal.querySelector("[data-close-modal]");
+    // Во время CSS-перехода кнопка ещё может быть скрыта для клавиатуры.
+    const focusWhenVisible = () => {
+      if (!modal.classList.contains("visible") || modal.contains(document.activeElement)) return;
+      if (getComputedStyle(closeButton).visibility === "visible") closeButton.focus({ preventScroll: true });
+      else requestAnimationFrame(focusWhenVisible);
+    };
+    focusWhenVisible();
   }
   function closeModal(modal) {
     if (!modal.classList.contains("visible")) return;
@@ -43,12 +50,12 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!modal) return;
     if (event.key === "Escape") closeModal(modal);
     if (event.key !== "Tab") return;
-    const controls = [...modal.querySelectorAll("button, input, textarea, a[href]")].filter(
+    const controls = [...modal.querySelectorAll("button, input, textarea, select, summary, a[href], [tabindex]:not([tabindex='-1'])")].filter(
       (element) => !element.disabled && element.getClientRects().length
     );
     const first = controls[0];
     const last = controls.at(-1);
-    if (!controls.includes(document.activeElement) || document.activeElement === (event.shiftKey ? first : last)) {
+    if (!modal.contains(document.activeElement) || document.activeElement === (event.shiftKey ? first : last)) {
       event.preventDefault();
       (event.shiftKey ? last : first)?.focus();
     }
